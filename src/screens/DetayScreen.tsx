@@ -1,0 +1,244 @@
+import { NativeStackScreenProps } from '@react-navigation/native-stack';
+import { useEffect, useState } from 'react';
+import {
+  ActivityIndicator,
+  Image,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+} from 'react-native';
+import { RootStackParamList } from '../navigation/AppNavigator';
+import { isBreedSaved, toggleSavedBreed } from '../storage/savedBreeds';
+
+type Props = NativeStackScreenProps<RootStackParamList, 'Detay'>;
+
+export default function DetayScreen({ route }: Props) {
+  const { item } = route.params;
+  const [images, setImages] = useState<string[]>([]);
+  const [loading, setLoading] = useState<boolean>(true);
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState<boolean>(false);
+
+  useEffect(() => {
+    let active = true;
+
+    isBreedSaved(item.breed).then((val) => {
+      if (active) setSaved(val);
+    });
+
+    const loadImages = async () => {
+      try {
+        setLoading(true);
+        setError(null);
+        const url = `https://dog.ceo/api/breed/${encodeURIComponent(item.breed)}/images/random/3`;
+        const res = await fetch(url);
+        if (!res.ok) {
+          throw new Error(`HTTP ${res.status}`);
+        }
+        const data = await res.json();
+        const list: string[] = Array.isArray(data?.message) ? data.message : [];
+        if (active) {
+          setImages(list);
+        }
+      } catch {
+        if (active) {
+          setError('Görseller alınamadı.');
+        }
+      } finally {
+        if (active) {
+          setLoading(false);
+        }
+      }
+    };
+
+    loadImages();
+    return () => {
+      active = false;
+    };
+  }, [item.breed]);
+
+  const handleToggleSave = async () => {
+    const nextState = await toggleSavedBreed(item);
+    setSaved(nextState);
+  };
+
+  return (
+    <ScrollView style={styles.screen} contentContainerStyle={styles.scrollContent}>
+      <View style={styles.inner}>
+        <View style={styles.headerCard}>
+          <View style={styles.headerTop}>
+            <View>
+              <Text style={styles.title}>{item.breed}</Text>
+              <Text style={styles.subtitle}>
+                Varyant a (A–D) • {item.subBreedCount} alt ırk
+              </Text>
+            </View>
+
+            <TouchableOpacity
+              style={[styles.saveButton, saved ? styles.savedBtn : styles.unsavedBtn]}
+              activeOpacity={0.8}
+              onPress={handleToggleSave}
+            >
+              <Text style={styles.saveButtonText}>
+                {saved ? 'Kaydedildi • Çıkar' : 'Kaydet'}
+              </Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Alt Irklar</Text>
+          {item.subBreeds.length > 0 ? (
+            <View style={styles.subBreedsWrap}>
+              {item.subBreeds.map((sub) => (
+                <View key={sub} style={styles.subBadge}>
+                  <Text style={styles.subText}>{sub}</Text>
+                </View>
+              ))}
+            </View>
+          ) : (
+            <Text style={styles.emptyText}>Bu ırka ait alt ırk bulunmuyor.</Text>
+          )}
+        </View>
+
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Rastgele Fotoğraflar</Text>
+          {loading && <ActivityIndicator size="small" color="#0f172a" />}
+          {error && <Text style={styles.errorText}>{error}</Text>}
+          {!loading && !error && (
+            <View style={styles.galleryRow}>
+              {images.map((uri, idx) => (
+                <View key={`${uri}-${idx}`} style={styles.photoCard}>
+                  <Image
+                    source={{ uri }}
+                    style={styles.photo}
+                    resizeMode="cover"
+                  />
+                </View>
+              ))}
+            </View>
+          )}
+        </View>
+      </View>
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: {
+    flex: 1,
+    backgroundColor: '#f1f5f9',
+  },
+  scrollContent: {
+    paddingVertical: 16,
+    paddingHorizontal: 16,
+  },
+  inner: {
+    width: '100%',
+    maxWidth: 820,
+    alignSelf: 'center',
+    gap: 14,
+  },
+  headerCard: {
+    backgroundColor: '#ffffff',
+    padding: 18,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+  },
+  headerTop: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 12,
+  },
+  title: {
+    fontSize: 24,
+    fontWeight: '700',
+    color: '#0f172a',
+    textTransform: 'capitalize',
+  },
+  subtitle: {
+    fontSize: 13,
+    color: '#64748b',
+    marginTop: 4,
+  },
+  saveButton: {
+    paddingVertical: 10,
+    paddingHorizontal: 16,
+    borderRadius: 10,
+  },
+  unsavedBtn: {
+    backgroundColor: '#0f172a',
+  },
+  savedBtn: {
+    backgroundColor: '#dc2626',
+  },
+  saveButtonText: {
+    color: '#ffffff',
+    fontWeight: '600',
+    fontSize: 13,
+  },
+  section: {
+    backgroundColor: '#ffffff',
+    padding: 18,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+    gap: 12,
+  },
+  sectionTitle: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: '#0f172a',
+  },
+  subBreedsWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  subBadge: {
+    backgroundColor: '#f8fafc',
+    borderWidth: 1,
+    borderColor: '#cbd5e1',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 999,
+  },
+  subText: {
+    fontSize: 13,
+    fontWeight: '500',
+    color: '#1e293b',
+    textTransform: 'capitalize',
+  },
+  galleryRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 12,
+  },
+  photoCard: {
+    width: 220,
+    height: 170,
+    borderRadius: 12,
+    overflow: 'hidden',
+    backgroundColor: '#e2e8f0',
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+  },
+  photo: {
+    width: '100%',
+    height: '100%',
+  },
+  emptyText: {
+    fontSize: 13,
+    color: '#64748b',
+  },
+  errorText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#dc2626',
+  },
+});
