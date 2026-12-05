@@ -97,9 +97,7 @@ export default function ListeScreen() {
   const handleSearchAction = async (rawTerm?: string) => {
     const term = (rawTerm ?? query).trim();
     if (!term) {
-      if (visibleBreeds.length > 0) {
-        navigation.navigate('Detay', { item: visibleBreeds[0] });
-      }
+      
       return;
     }
 

@@ -14,6 +14,7 @@ import { getSavedBreeds, toggleSavedBreed } from '../storage/savedBreeds';
 export default function KaydedilenlerScreen() {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const [savedBreeds, setSavedBreeds] = useState<BreedItem[]>([]);
+  const [removingBreed, setRemovingBreed] = useState<string | null>(null);
 
   const loadSaved = useCallback(async () => {
     const list = await getSavedBreeds();
@@ -27,8 +28,14 @@ export default function KaydedilenlerScreen() {
   );
 
   const handleRemove = async (item: BreedItem) => {
-    await toggleSavedBreed(item);
-    await loadSaved();
+    if (removingBreed === item.breed) return;
+    setRemovingBreed(item.breed);
+    try {
+      await toggleSavedBreed(item);
+      await loadSaved();
+    } finally {
+      setRemovingBreed(null);
+    }
   };
 
   return (
@@ -49,32 +56,45 @@ export default function KaydedilenlerScreen() {
               <Text style={styles.emptySubtitle}>
                 Liste sekmesinden bir ırka girip Kaydet butonuna basarak buraya ekleyebilirsin.
               </Text>
+              <TouchableOpacity
+                style={styles.goListBtn}
+                activeOpacity={0.8}
+                onPress={() => navigation.navigate('AnaTabs', { screen: 'Liste' } as never)}
+              >
+                <Text style={styles.goListBtnText}>Irk Listesine Git</Text>
+              </TouchableOpacity>
             </View>
           }
-          renderItem={({ item }) => (
-            <TouchableOpacity
-              style={styles.card}
-              activeOpacity={0.75}
-              onPress={() => navigation.navigate('Detay', { item })}
-            >
-              <View style={styles.cardLeft}>
-                <Text style={styles.breedName}>{item.breed}</Text>
-                <Text style={styles.metaText}>
-                  {item.subBreedCount > 0
-                    ? `${item.subBreedCount} alt ırk (${item.subBreeds.join(' • ')})`
-                    : 'Alt ırk kaydı yok'}
-                </Text>
-              </View>
-
+          renderItem={({ item }) => {
+            const isRemoving = removingBreed === item.breed;
+            return (
               <TouchableOpacity
-                style={styles.removeBtn}
-                activeOpacity={0.8}
-                onPress={() => handleRemove(item)}
+                style={styles.card}
+                activeOpacity={0.75}
+                onPress={() => navigation.navigate('Detay', { item })}
               >
-                <Text style={styles.removeBtnText}>Çıkar</Text>
+                <View style={styles.cardLeft}>
+                  <Text style={styles.breedName}>{item.breed}</Text>
+                  <Text style={styles.metaText}>
+                    {item.subBreedCount > 0
+                      ? `${item.subBreedCount} alt ırk (${item.subBreeds.join(' • ')})`
+                      : 'Alt ırk kaydı yok'}
+                  </Text>
+                </View>
+
+                <TouchableOpacity
+                  style={[styles.removeBtn, isRemoving && styles.removeBtnDisabled]}
+                  activeOpacity={0.8}
+                  disabled={isRemoving}
+                  onPress={() => handleRemove(item)}
+                >
+                  <Text style={styles.removeBtnText}>
+                    {isRemoving ? '...' : 'Çıkar'}
+                  </Text>
+                </TouchableOpacity>
               </TouchableOpacity>
-            </TouchableOpacity>
-          )}
+            );
+          }}
         />
       </View>
     </View>
@@ -139,6 +159,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 7,
     borderRadius: 8,
+    minWidth: 56,
+    alignItems: 'center',
+  },
+  removeBtnDisabled: {
+    opacity: 0.6,
   },
   removeBtnText: {
     fontSize: 12,
@@ -152,7 +177,7 @@ const styles = StyleSheet.create({
     borderColor: '#e2e8f0',
     padding: 24,
     alignItems: 'center',
-    gap: 6,
+    gap: 8,
     marginTop: 8,
   },
   emptyTitle: {
@@ -164,5 +189,17 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: '#64748b',
     textAlign: 'center',
+  },
+  goListBtn: {
+    marginTop: 4,
+    backgroundColor: '#0f172a',
+    paddingHorizontal: 16,
+    paddingVertical: 9,
+    borderRadius: 9,
+  },
+  goListBtnText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#ffffff',
   },
 });
