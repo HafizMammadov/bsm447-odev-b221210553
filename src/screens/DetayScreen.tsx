@@ -1,5 +1,5 @@
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
@@ -18,20 +18,21 @@ export default function DetayScreen({ route }: Props) {
   const { item } = route.params;
   const [images, setImages] = useState<string[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
+  const [refreshing, setRefreshing] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState<boolean>(false);
 
-  useEffect(() => {
-    let active = true;
-
-    isBreedSaved(item.breed).then((val) => {
-      if (active) setSaved(val);
-    });
-
-    const loadImages = async () => {
+  const fetchBreedImages = useCallback(
+    async (isRefresh = false, isMounted?: () => boolean) => {
+      const canUpdate = () => (isMounted ? isMounted() : true);
       try {
-        setLoading(true);
-        setError(null);
+        if (isRefresh) {
+          if (canUpdate()) setRefreshing(true);
+        } else {
+          if (canUpdate()) setLoading(true);
+        }
+        if (canUpdate()) setError(null);
+
         const url = `https://dog.ceo/api/breed/${encodeURIComponent(item.breed)}/images/random/3`;
         const res = await fetch(url);
         if (!res.ok) {
@@ -39,25 +40,37 @@ export default function DetayScreen({ route }: Props) {
         }
         const data = await res.json();
         const list: string[] = Array.isArray(data?.message) ? data.message : [];
-        if (active) {
+        if (canUpdate()) {
           setImages(list);
         }
       } catch {
-        if (active) {
+        if (canUpdate()) {
           setError('Görseller alınamadı.');
         }
       } finally {
-        if (active) {
+        if (canUpdate()) {
           setLoading(false);
+          setRefreshing(false);
         }
       }
-    };
+    },
+    [item.breed]
+  );
 
-    loadImages();
+  useEffect(() => {
+    let active = true;
+    const isMounted = () => active;
+
+    isBreedSaved(item.breed).then((val) => {
+      if (active) setSaved(val);
+    });
+
+    fetchBreedImages(false, isMounted);
+
     return () => {
       active = false;
     };
-  }, [item.breed]);
+  }, [item.breed, fetchBreedImages]);
 
   const handleToggleSave = async () => {
     const nextState = await toggleSavedBreed(item);
@@ -104,7 +117,20 @@ export default function DetayScreen({ route }: Props) {
         </View>
 
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Rastgele Fotoğraflar</Text>
+          <View style={styles.sectionHeader}>
+            <Text style={styles.sectionTitle}>Rastgele Fotoğraflar</Text>
+            <TouchableOpacity
+              style={[styles.refreshBtn, (loading || refreshing) && styles.refreshBtnDisabled]}
+              activeOpacity={0.8}
+              disabled={loading || refreshing}
+              onPress={() => fetchBreedImages(true)}
+            >
+              <Text style={styles.refreshBtnText}>
+                {refreshing ? 'Yenileniyor...' : 'Yenile'}
+              </Text>
+            </TouchableOpacity>
+          </View>
+
           {loading && <ActivityIndicator size="small" color="#0f172a" />}
           {error && <Text style={styles.errorText}>{error}</Text>}
           {!loading && !error && (
@@ -190,9 +216,30 @@ const styles = StyleSheet.create({
     borderColor: '#e2e8f0',
     gap: 12,
   },
+  sectionHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
   sectionTitle: {
     fontSize: 15,
     fontWeight: '700',
+    color: '#0f172a',
+  },
+  refreshBtn: {
+    backgroundColor: '#f8fafc',
+    borderWidth: 1,
+    borderColor: '#cbd5e1',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 8,
+  },
+  refreshBtnDisabled: {
+    opacity: 0.6,
+  },
+  refreshBtnText: {
+    fontSize: 12,
+    fontWeight: '600',
     color: '#0f172a',
   },
   subBreedsWrap: {
