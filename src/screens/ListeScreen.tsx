@@ -29,7 +29,7 @@ export default function ListeScreen() {
   const [submittedQuery, setSubmittedQuery] = useState<string>('');
   const [recentSearches, setRecentSearches] = useState<string[]>([]);
 
- const inputRef = useRef<React.ElementRef<typeof TextInput>>(null);
+  const inputRef = useRef<React.ElementRef<typeof TextInput>>(null);
 
   useEffect(() => {
     let active = true;
@@ -97,7 +97,6 @@ export default function ListeScreen() {
   const handleSearchAction = async (rawTerm?: string) => {
     const term = (rawTerm ?? query).trim();
     if (!term) {
-      
       return;
     }
 
@@ -213,7 +212,7 @@ export default function ListeScreen() {
           showsVerticalScrollIndicator={false}
           ListEmptyComponent={
             <View style={styles.center}>
-              <Text style={styles.emptyText}>Aramayla eşleşen ırk bulunamadı.</Text>
+              <Text style={styles.emptyText}>Sonuç bulunamadı</Text>
             </View>
           }
           renderItem={({ item }) => (
