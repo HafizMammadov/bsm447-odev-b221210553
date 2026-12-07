@@ -28,6 +28,7 @@ export default function ListeScreen() {
   const [query, setQuery] = useState<string>('');
   const [submittedQuery, setSubmittedQuery] = useState<string>('');
   const [recentSearches, setRecentSearches] = useState<string[]>([]);
+  const [isGrid, setIsGrid] = useState<boolean>(false);
 
   const inputRef = useRef<React.ElementRef<typeof TextInput>>(null);
 
@@ -203,9 +204,23 @@ export default function ListeScreen() {
           </View>
         )}
 
-        <Text style={styles.countText}>{visibleBreeds.length} ırk listeleniyor</Text>
+        <View style={styles.listToolbar}>
+          <Text style={styles.countText}>{visibleBreeds.length} ırk listeleniyor</Text>
+          <TouchableOpacity
+            style={styles.viewBtn}
+            activeOpacity={0.75}
+            onPress={() => setIsGrid((prev) => !prev)}
+          >
+            <Text style={styles.viewBtnText}>
+              {isGrid ? 'Liste Görünümü' : 'Izgara Görünümü'}
+            </Text>
+          </TouchableOpacity>
+        </View>
 
         <FlatList
+          key={isGrid ? 'grid-2' : 'list-1'}
+          numColumns={isGrid ? 2 : 1}
+          columnWrapperStyle={isGrid ? styles.gridRow : undefined}
           data={visibleBreeds}
           keyExtractor={(item) => item.breed}
           contentContainerStyle={styles.listContent}
@@ -217,13 +232,15 @@ export default function ListeScreen() {
           }
           renderItem={({ item }) => (
             <TouchableOpacity
-              style={styles.card}
+              style={[styles.card, isGrid && styles.gridCard]}
               activeOpacity={0.75}
               onPress={() => navigation.navigate('Detay', { item })}
             >
               <View style={styles.cardLeft}>
-                <Text style={styles.breedName}>{item.breed}</Text>
-                <Text style={styles.metaText}>
+                <Text style={styles.breedName} numberOfLines={1}>
+                  {item.breed}
+                </Text>
+                <Text style={styles.metaText} numberOfLines={1}>
                   {item.subBreedCount > 0
                     ? item.subBreeds.join(' • ')
                     : 'Alt ırk kaydı yok'}
@@ -347,15 +364,36 @@ const styles = StyleSheet.create({
   chipTextActive: {
     color: '#ffffff',
   },
+  listToolbar: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 8,
+    paddingHorizontal: 2,
+  },
   countText: {
     fontSize: 12,
     fontWeight: '600',
     color: '#64748b',
-    marginBottom: 8,
-    paddingLeft: 2,
+  },
+  viewBtn: {
+    backgroundColor: '#ffffff',
+    borderWidth: 1,
+    borderColor: '#cbd5e1',
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
+  viewBtnText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#0f172a',
   },
   listContent: {
     paddingBottom: 24,
+    gap: 9,
+  },
+  gridRow: {
     gap: 9,
   },
   card: {
@@ -369,9 +407,13 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#e2e8f0',
   },
+  gridCard: {
+    flex: 1,
+    paddingHorizontal: 12,
+  },
   cardLeft: {
     flex: 1,
-    paddingRight: 12,
+    paddingRight: 10,
   },
   breedName: {
     fontSize: 16,
