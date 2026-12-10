@@ -17,13 +17,14 @@ type Props = NativeStackScreenProps<RootStackParamList, 'Detay'>;
 export default function DetayScreen({ route }: Props) {
   const { item } = route.params;
   const [images, setImages] = useState<string[]>([]);
+  const [selectedSubBreed, setSelectedSubBreed] = useState<string | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState<boolean>(false);
 
   const fetchBreedImages = useCallback(
-    async (isRefresh = false, isMounted?: () => boolean) => {
+    async (isRefresh = false, isMounted?: () => boolean, subBreed: string | null = null) => {
       const canUpdate = () => (isMounted ? isMounted() : true);
       try {
         if (isRefresh) {
@@ -33,7 +34,10 @@ export default function DetayScreen({ route }: Props) {
         }
         if (canUpdate()) setError(null);
 
-        const url = `https://dog.ceo/api/breed/${encodeURIComponent(item.breed)}/images/random/3`;
+        const breedPath = subBreed
+          ? `${encodeURIComponent(item.breed)}/${encodeURIComponent(subBreed)}`
+          : encodeURIComponent(item.breed);
+        const url = `https://dog.ceo/api/breed/${breedPath}/images/random/3`;
         const res = await fetch(url);
         if (!res.ok) {
           throw new Error(`HTTP ${res.status}`);
@@ -61,11 +65,12 @@ export default function DetayScreen({ route }: Props) {
     let active = true;
     const isMounted = () => active;
 
+    setSelectedSubBreed(null);
     isBreedSaved(item.breed).then((val) => {
       if (active) setSaved(val);
     });
 
-    fetchBreedImages(false, isMounted);
+    fetchBreedImages(false, isMounted, null);
 
     return () => {
       active = false;
@@ -75,6 +80,12 @@ export default function DetayScreen({ route }: Props) {
   const handleToggleSave = async () => {
     const nextState = await toggleSavedBreed(item);
     setSaved(nextState);
+  };
+
+  const handleSelectSubBreed = (sub: string) => {
+    const nextSub = selectedSubBreed === sub ? null : sub;
+    setSelectedSubBreed(nextSub);
+    fetchBreedImages(true, undefined, nextSub);
   };
 
   return (
@@ -105,11 +116,19 @@ export default function DetayScreen({ route }: Props) {
           <Text style={styles.sectionTitle}>Alt Irklar</Text>
           {item.subBreeds.length > 0 ? (
             <View style={styles.subBreedsWrap}>
-              {item.subBreeds.map((sub) => (
-                <View key={sub} style={styles.subBadge}>
-                  <Text style={styles.subText}>{sub}</Text>
-                </View>
-              ))}
+              {item.subBreeds.map((sub) => {
+                const active = selectedSubBreed === sub;
+                return (
+                  <TouchableOpacity
+                    key={sub}
+                    activeOpacity={0.75}
+                    onPress={() => handleSelectSubBreed(sub)}
+                    style={[styles.subBadge, active && styles.subBadgeActive]}
+                  >
+                    <Text style={[styles.subText, active && styles.subTextActive]}>{sub}</Text>
+                  </TouchableOpacity>
+                );
+              })}
             </View>
           ) : (
             <Text style={styles.emptyText}>Bu ırka ait alt ırk bulunmuyor.</Text>
@@ -118,12 +137,14 @@ export default function DetayScreen({ route }: Props) {
 
         <View style={styles.section}>
           <View style={styles.sectionHeader}>
-            <Text style={styles.sectionTitle}>Rastgele Fotoğraflar</Text>
+            <Text style={styles.sectionTitle}>
+              {selectedSubBreed ? `${selectedSubBreed} Fotoğrafları` : 'Rastgele Fotoğraflar'}
+            </Text>
             <TouchableOpacity
               style={[styles.refreshBtn, (loading || refreshing) && styles.refreshBtnDisabled]}
               activeOpacity={0.8}
               disabled={loading || refreshing}
-              onPress={() => fetchBreedImages(true)}
+              onPress={() => fetchBreedImages(true, undefined, selectedSubBreed)}
             >
               <Text style={styles.refreshBtnText}>
                 {refreshing ? 'Yenileniyor...' : 'Yenile'}
@@ -255,11 +276,18 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     borderRadius: 999,
   },
+  subBadgeActive: {
+    backgroundColor: '#0f172a',
+    borderColor: '#0f172a',
+  },
   subText: {
     fontSize: 13,
     fontWeight: '500',
     color: '#1e293b',
     textTransform: 'capitalize',
+  },
+  subTextActive: {
+    color: '#ffffff',
   },
   galleryRow: {
     flexDirection: 'row',
