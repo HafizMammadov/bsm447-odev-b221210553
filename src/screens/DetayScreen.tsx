@@ -153,7 +153,18 @@ export default function DetayScreen({ route }: Props) {
           </View>
 
           {loading && <ActivityIndicator size="small" color="#0f172a" />}
-          {error && <Text style={styles.errorText}>{error}</Text>}
+          {error && (
+            <View style={styles.errorBox}>
+              <Text style={styles.errorText}>{error}</Text>
+              <TouchableOpacity
+                style={styles.refreshBtn}
+                activeOpacity={0.8}
+                onPress={() => fetchBreedImages(false, undefined, selectedSubBreed)}
+              >
+                <Text style={styles.refreshBtnText}>Tekrar Dene</Text>
+              </TouchableOpacity>
+            </View>
+          )}
           {!loading && !error && (
             <View style={styles.galleryRow}>
               {images.map((uri, idx) => (
@@ -310,6 +321,12 @@ const styles = StyleSheet.create({
   emptyText: {
     fontSize: 13,
     color: '#64748b',
+  },
+  errorBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
   },
   errorText: {
     fontSize: 13,
