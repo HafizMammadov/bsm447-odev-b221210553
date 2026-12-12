@@ -3,6 +3,7 @@ import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useCallback, useState } from 'react';
 import {
   FlatList,
+  Modal,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -15,23 +16,26 @@ export default function KaydedilenlerScreen() {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const [savedBreeds, setSavedBreeds] = useState<BreedItem[]>([]);
   const [removingBreed, setRemovingBreed] = useState<string | null>(null);
+  const [pendingItem, setPendingItem] = useState<BreedItem | null>(null);
 
   const loadSaved = useCallback(async () => {
     const list = await getSavedBreeds();
-    setSavedBreeds(list);
+    setSavedBreeds(Array.isArray(list) ? list : []);
   }, []);
 
   useFocusEffect(
     useCallback(() => {
-      loadSaved();
+      void loadSaved();
     }, [loadSaved])
   );
 
-  const handleRemove = async (item: BreedItem) => {
-    if (removingBreed === item.breed) return;
-    setRemovingBreed(item.breed);
+  const handleConfirmRemove = async () => {
+    if (!pendingItem || removingBreed === pendingItem.breed) return;
+    const target = pendingItem;
+    setPendingItem(null);
+    setRemovingBreed(target.breed);
     try {
-      await toggleSavedBreed(item);
+      await toggleSavedBreed(target);
       await loadSaved();
     } finally {
       setRemovingBreed(null);
@@ -67,6 +71,7 @@ export default function KaydedilenlerScreen() {
           }
           renderItem={({ item }) => {
             const isRemoving = removingBreed === item.breed;
+            const [mainBreed, subBreed] = item.breed.split('.');
             return (
               <TouchableOpacity
                 style={styles.card}
@@ -74,9 +79,13 @@ export default function KaydedilenlerScreen() {
                 onPress={() => navigation.navigate('Detay', { item })}
               >
                 <View style={styles.cardLeft}>
-                  <Text style={styles.breedName}>{item.breed}</Text>
+                  <Text style={styles.breedName}>
+                    {subBreed ? `${mainBreed} • ${subBreed}` : item.breed}
+                  </Text>
                   <Text style={styles.metaText}>
-                    {item.subBreedCount > 0
+                    {subBreed
+                      ? 'Alt ırk kaydı'
+                      : item.subBreedCount > 0
                       ? `${item.subBreedCount} alt ırk (${item.subBreeds.join(' • ')})`
                       : 'Alt ırk kaydı yok'}
                   </Text>
@@ -86,7 +95,7 @@ export default function KaydedilenlerScreen() {
                   style={[styles.removeBtn, isRemoving && styles.removeBtnDisabled]}
                   activeOpacity={0.8}
                   disabled={isRemoving}
-                  onPress={() => handleRemove(item)}
+                  onPress={() => setPendingItem(item)}
                 >
                   <Text style={styles.removeBtnText}>
                     {isRemoving ? '...' : 'Çıkar'}
@@ -97,6 +106,40 @@ export default function KaydedilenlerScreen() {
           }}
         />
       </View>
+
+      <Modal
+        visible={pendingItem !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setPendingItem(null)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>Silme Onayı</Text>
+            <Text style={styles.modalMessage}>
+              {pendingItem
+                ? `"${pendingItem.breed}" ırkını kaydedilenlerden silmek istediğine emin misin?`
+                : ''}
+            </Text>
+            <View style={styles.modalActions}>
+              <TouchableOpacity
+                style={styles.cancelBtn}
+                activeOpacity={0.8}
+                onPress={() => setPendingItem(null)}
+              >
+                <Text style={styles.cancelBtnText}>Hayır</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.confirmBtn}
+                activeOpacity={0.8}
+                onPress={() => void handleConfirmRemove()}
+              >
+                <Text style={styles.confirmBtnText}>Evet</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -198,6 +241,59 @@ const styles = StyleSheet.create({
     borderRadius: 9,
   },
   goListBtnText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#ffffff',
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.45)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 20,
+  },
+  modalCard: {
+    width: '100%',
+    maxWidth: 360,
+    backgroundColor: '#ffffff',
+    borderRadius: 14,
+    padding: 20,
+    gap: 12,
+  },
+  modalTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: '#0f172a',
+  },
+  modalMessage: {
+    fontSize: 14,
+    color: '#334155',
+    lineHeight: 20,
+  },
+  modalActions: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    gap: 10,
+    marginTop: 4,
+  },
+  cancelBtn: {
+    paddingHorizontal: 16,
+    paddingVertical: 9,
+    borderRadius: 8,
+    backgroundColor: '#f1f5f9',
+  },
+  cancelBtnText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#334155',
+  },
+  confirmBtn: {
+    paddingHorizontal: 16,
+    paddingVertical: 9,
+    borderRadius: 8,
+    backgroundColor: '#dc2626',
+  },
+  confirmBtnText: {
     fontSize: 13,
     fontWeight: '600',
     color: '#ffffff',

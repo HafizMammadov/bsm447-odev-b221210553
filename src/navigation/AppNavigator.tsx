@@ -3,6 +3,7 @@ import { NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { Image, StyleSheet, Text, View } from 'react-native';
 import { APP_ICONS } from '../constants/icons';
+import { KaydedilenlerTabBadge } from '../components/ui/KaydedilenlerTabBadge';
 import DetayScreen from '../screens/DetayScreen';
 import KaydedilenlerScreen from '../screens/KaydedilenlerScreen';
 import ListeScreen from '../screens/ListeScreen';
@@ -89,11 +90,14 @@ function MainTabs() {
             <HeaderTitleWithIcon icon={APP_ICONS.save} title="Kaydedilen Irklar" />
           ),
           tabBarIcon: ({ focused }) => (
-            <Image
-              source={APP_ICONS.save}
-              style={[styles.tabIcon, focused && styles.tabIconFocused]}
-              resizeMode="contain"
-            />
+            <View style={styles.savedTabIcon}>
+              <Image
+                source={APP_ICONS.save}
+                style={[styles.tabIcon, focused && styles.tabIconFocused]}
+                resizeMode="contain"
+              />
+              <KaydedilenlerTabBadge />
+            </View>
           ),
         }}
       />
@@ -160,5 +164,10 @@ const styles = StyleSheet.create({
   },
   tabIconFocused: {
     opacity: 1,
+  },
+  savedTabIcon: {
+    width: 20,
+    height: 20,
+    position: 'relative',
   },
 });
