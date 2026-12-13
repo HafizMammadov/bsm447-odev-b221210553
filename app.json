@@ -6,32 +6,29 @@
     "orientation": "portrait",
     "icon": "./assets/dog.png",
     "userInterfaceStyle": "light",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.bsm447.kopekirkleri"
+    },
+    "android": {
+      "package": "com.bsm447.kopekirkleri",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/dog.png",
+        "backgroundColor": "#0f172a"
+      }
+    },
+    "web": {
+      "favicon": "./assets/dog.png"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-status-bar"
+    ],
     "extra": {
       "eas": {
         "projectId": "e6e9d368-f2bc-4f0a-aad5-0f3f25e5d5c1"
       }
     },
-    "owner": "bsm447-k33-kopek-irkleri",
-    "android": {
-      "package": "com.bsm447k33kopekirkleri.bsm447k33kopekirkleri"
-    }
-  },
-  "ios": {
-    "supportsTablet": true,
-    "bundleIdentifier": "com.bsm447.kopekirkleri"
-  },
-  "android": {
-    "adaptiveIcon": {
-      "foregroundImage": "./assets/dog.png",
-      "backgroundColor": "#0f172a"
-    },
-    "package": "com.bsm447.kopekirkleri"
-  },
-  "web": {
-    "favicon": "./assets/dog.png"
-  },
-  "plugins": [
-    "expo-router",
-    "expo-status-bar"
-  ]
+    "owner": "bsm447-k33-kopek-irkleri"
+  }
 }

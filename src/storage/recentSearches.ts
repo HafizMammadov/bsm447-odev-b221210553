@@ -4,13 +4,22 @@ const RECENT_SEARCHES_KEY = '@bsm447_recent_searches';
 const MAX_SEARCHES = 5;
 
 export async function getRecentSearches(): Promise<string[]> {
+  let raw: string | null;
   try {
-    const raw = await AsyncStorage.getItem(RECENT_SEARCHES_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.slice(0, MAX_SEARCHES) : [];
+    raw = await AsyncStorage.getItem(RECENT_SEARCHES_KEY);
   } catch {
-    return [];
+    throw new Error('Son aramalar okunamadı.');
+  }
+  if (!raw) return [];
+
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed) || !parsed.every((item) => typeof item === 'string')) {
+      throw new Error('Invalid recent searches');
+    }
+    return parsed.slice(0, MAX_SEARCHES);
+  } catch {
+    throw new Error('Son aramalar okunamadı.');
   }
 }
 
@@ -23,11 +32,21 @@ export async function addRecentSearch(term: string): Promise<string[]> {
     (item) => item.toLowerCase() !== trimmed.toLowerCase()
   );
   const updated = [trimmed, ...filtered].slice(0, MAX_SEARCHES);
-  await AsyncStorage.setItem(RECENT_SEARCHES_KEY, JSON.stringify(updated));
+
+  try {
+    await AsyncStorage.setItem(RECENT_SEARCHES_KEY, JSON.stringify(updated));
+  } catch {
+    throw new Error('Son arama kaydedilemedi.');
+  }
+
   return updated;
 }
 
 export async function clearRecentSearches(): Promise<string[]> {
-  await AsyncStorage.removeItem(RECENT_SEARCHES_KEY);
+  try {
+    await AsyncStorage.removeItem(RECENT_SEARCHES_KEY);
+  } catch {
+    throw new Error('Arama geçmişi temizlenemedi.');
+  }
   return [];
 }

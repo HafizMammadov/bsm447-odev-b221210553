@@ -6,17 +6,37 @@ const savedBreedsListeners = new Set<() => void>();
 
 export function subscribeSavedBreeds(listener: () => void): () => void {
   savedBreedsListeners.add(listener);
-  return () => savedBreedsListeners.delete(listener);
+  return () => {
+    savedBreedsListeners.delete(listener);
+  };
 }
 
 export async function getSavedBreeds(): Promise<BreedItem[]> {
+  let raw: string | null;
   try {
-    const raw = await AsyncStorage.getItem(STORAGE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
+    raw = await AsyncStorage.getItem(STORAGE_KEY);
   } catch {
-    return [];
+    throw new Error('Kaydedilen ırklar okunamadı.');
+  }
+  if (!raw) return [];
+
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (
+      !Array.isArray(parsed) ||
+      !parsed.every(
+        (item): item is BreedItem =>
+          typeof item?.breed === 'string' &&
+          Array.isArray(item.subBreeds) &&
+          item.subBreeds.every((subBreed: unknown) => typeof subBreed === 'string') &&
+          typeof item.subBreedCount === 'number'
+      )
+    ) {
+      throw new Error('Invalid saved breeds');
+    }
+    return parsed;
+  } catch {
+    throw new Error('Kaydedilen ırklar okunamadı.');
   }
 }
 
@@ -33,7 +53,11 @@ export async function toggleSavedBreed(item: BreedItem): Promise<boolean> {
     ? list.filter((x) => x.breed !== item.breed)
     : [...list, item];
 
-  await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(nextList));
-  savedBreedsListeners.forEach((listener) => listener());
-  return !exists;
+  try {
+    await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(nextList));
+    savedBreedsListeners.forEach((listener) => listener());
+    return !exists;
+  } catch {
+    throw new Error('Kaydedilen ırk güncellenemedi.');
+  }
 }

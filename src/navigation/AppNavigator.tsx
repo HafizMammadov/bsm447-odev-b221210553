@@ -1,9 +1,10 @@
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
-import { NavigationContainer } from '@react-navigation/native';
+import { NavigationContainer, NavigatorScreenParams } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
-import { Image, StyleSheet, Text, View } from 'react-native';
-import { APP_ICONS } from '../constants/icons';
+import { Image, ImageSourcePropType, StyleSheet, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { KaydedilenlerTabBadge } from '../components/ui/KaydedilenlerTabBadge';
+import { APP_ICONS } from '../constants/icons';
 import DetayScreen from '../screens/DetayScreen';
 import KaydedilenlerScreen from '../screens/KaydedilenlerScreen';
 import ListeScreen from '../screens/ListeScreen';
@@ -14,14 +15,14 @@ export type BreedItem = {
   subBreedCount: number;
 };
 
-export type RootStackParamList = {
-  AnaTabs: undefined;
-  Detay: { item: BreedItem };
-};
-
 export type MainTabParamList = {
   Liste: undefined;
   Kaydedilenler: undefined;
+};
+
+export type RootStackParamList = {
+  AnaTabs: NavigatorScreenParams<MainTabParamList> | undefined;
+  Detay: { item: BreedItem };
 };
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -31,7 +32,7 @@ function HeaderTitleWithIcon({
   icon,
   title,
 }: {
-  icon: any;
+  icon: ImageSourcePropType;
   title: string;
 }) {
   return (
@@ -45,63 +46,65 @@ function HeaderTitleWithIcon({
 
 function MainTabs() {
   return (
-    <Tab.Navigator
-      screenOptions={{
-        headerStyle: {
-          backgroundColor: '#ffffff',
-        },
-        headerShadowVisible: true,
-        tabBarActiveTintColor: '#0f172a',
-        tabBarInactiveTintColor: '#94a3b8',
-        tabBarLabelStyle: {
-          fontSize: 12,
-          fontWeight: '600',
-        },
-        tabBarStyle: {
-          backgroundColor: '#ffffff',
-          borderTopColor: '#e2e8f0',
-          height: 62,
-          paddingTop: 6,
-          paddingBottom: 8,
-        },
-      }}
-    >
-      <Tab.Screen
-        name="Liste"
-        component={ListeScreen}
-        options={{
-          headerTitle: () => (
-            <HeaderTitleWithIcon icon={APP_ICONS.list} title="Irk Listesi (A–D)" />
-          ),
-          tabBarIcon: ({ focused }) => (
-            <Image
-              source={APP_ICONS.list}
-              style={[styles.tabIcon, focused && styles.tabIconFocused]}
-              resizeMode="contain"
-            />
-          ),
+    <SafeAreaView style={styles.safeArea} edges={['top']}>
+      <Tab.Navigator
+        screenOptions={{
+          headerStyle: {
+            backgroundColor: '#ffffff',
+          },
+          headerShadowVisible: true,
+          tabBarActiveTintColor: '#0f172a',
+          tabBarInactiveTintColor: '#94a3b8',
+          tabBarLabelStyle: {
+            fontSize: 12,
+            fontWeight: '600',
+            marginBottom: 2,
+          },
+          tabBarStyle: {
+            backgroundColor: '#ffffff',
+            borderTopColor: '#e2e8f0',
+            paddingTop: 6,
+            paddingBottom: 6,
+          },
         }}
-      />
-      <Tab.Screen
-        name="Kaydedilenler"
-        component={KaydedilenlerScreen}
-        options={{
-          headerTitle: () => (
-            <HeaderTitleWithIcon icon={APP_ICONS.save} title="Kaydedilen Irklar" />
-          ),
-          tabBarIcon: ({ focused }) => (
-            <View style={styles.savedTabIcon}>
+      >
+        <Tab.Screen
+          name="Liste"
+          component={ListeScreen}
+          options={{
+            headerTitle: () => (
+              <HeaderTitleWithIcon icon={APP_ICONS.list} title="Irk Listesi (A–D)" />
+            ),
+            tabBarIcon: ({ focused }) => (
               <Image
-                source={APP_ICONS.save}
+                source={APP_ICONS.list}
                 style={[styles.tabIcon, focused && styles.tabIconFocused]}
                 resizeMode="contain"
               />
-              <KaydedilenlerTabBadge />
-            </View>
-          ),
-        }}
-      />
-    </Tab.Navigator>
+            ),
+          }}
+        />
+        <Tab.Screen
+          name="Kaydedilenler"
+          component={KaydedilenlerScreen}
+          options={{
+            headerTitle: () => (
+              <HeaderTitleWithIcon icon={APP_ICONS.save} title="Kaydedilen Irklar" />
+            ),
+            tabBarIcon: ({ focused }) => (
+              <View style={styles.savedTabIcon}>
+                <Image
+                  source={APP_ICONS.save}
+                  style={[styles.tabIcon, focused && styles.tabIconFocused]}
+                  resizeMode="contain"
+                />
+                <KaydedilenlerTabBadge />
+              </View>
+            ),
+          }}
+        />
+      </Tab.Navigator>
+    </SafeAreaView>
   );
 }
 
@@ -137,6 +140,10 @@ export default function AppNavigator() {
 }
 
 const styles = StyleSheet.create({
+  safeArea: {
+    flex: 1,
+    backgroundColor: '#ffffff',
+  },
   headerTitleRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -166,8 +173,11 @@ const styles = StyleSheet.create({
     opacity: 1,
   },
   savedTabIcon: {
-    width: 20,
-    height: 20,
+    width: 22,
+    height: 22,
     position: 'relative',
+    overflow: 'visible',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });

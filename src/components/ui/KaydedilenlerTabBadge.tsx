@@ -4,11 +4,15 @@ import { StyleSheet, Text, View } from 'react-native';
 import { getSavedBreeds, subscribeSavedBreeds } from '../../storage/savedBreeds';
 
 export function KaydedilenlerTabBadge() {
-  const [count, setCount] = useState<number>(0);
+  const [count, setCount] = useState<number | null>(null);
 
   const loadCount = useCallback(async () => {
-    const list = await getSavedBreeds();
-    setCount(Array.isArray(list) ? list.length : 0);
+    try {
+      const list = await getSavedBreeds();
+      setCount(list.length);
+    } catch {
+      setCount(null);
+    }
   }, []);
 
   useFocusEffect(
@@ -24,7 +28,7 @@ export function KaydedilenlerTabBadge() {
 
   return (
     <View style={styles.badge}>
-      <Text style={styles.badgeText}>{count}</Text>
+      {count !== null && <Text style={styles.badgeText}>{count}</Text>}
     </View>
   );
 }
@@ -32,17 +36,16 @@ export function KaydedilenlerTabBadge() {
 const styles = StyleSheet.create({
   badge: {
     position: 'absolute',
-    top: -8,
-    right: -12,
-    zIndex: 1,
-    minWidth: 18,
+    top: -6,
+    right: -10,
+    zIndex: 2,
+    minWidth: 16,
     height: 16,
-    paddingHorizontal: 5,
+    paddingHorizontal: 4,
     borderRadius: 999,
     backgroundColor: '#1d4ed8',
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 2,
   },
   badgeText: {
     fontSize: 10,

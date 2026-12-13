@@ -4,6 +4,7 @@ import {
   ActivityIndicator,
   Image,
   Modal,
+  Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -11,8 +12,9 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BreedItem, RootStackParamList } from '../navigation/AppNavigator';
-import { getSavedBreeds, isBreedSaved, toggleSavedBreed } from '../storage/savedBreeds';
+import { getSavedBreeds, toggleSavedBreed } from '../storage/savedBreeds';
 
 type DetayRouteProp = RouteProp<RootStackParamList, 'Detay'>;
 
@@ -28,6 +30,7 @@ function buildImagesUrl(breedKey: string, subBreed?: string | null): string {
 
 export default function DetayScreen() {
   const route = useRoute<DetayRouteProp>();
+  const insets = useSafeAreaInsets();
   const { item } = route.params;
   const defaultSubBreed = item.breed.split('.')[1] ?? null;
 
@@ -40,36 +43,31 @@ export default function DetayScreen() {
     subBreedSelection?.breedKey === item.breed
       ? subBreedSelection.subBreed
       : defaultSubBreed;
+
   const [loading, setLoading] = useState<boolean>(true);
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState<boolean>(false);
   const [savedKeys, setSavedKeys] = useState<Record<string, boolean>>({});
+  const [storageError, setStorageError] = useState<string | null>(null);
   const [confirmTarget, setConfirmTarget] = useState<BreedItem | null>(null);
+  const [isRemoving, setIsRemoving] = useState<boolean>(false);
+  const [previewUri, setPreviewUri] = useState<string | null>(null);
+  const [brokenUris, setBrokenUris] = useState<Record<string, boolean>>({});
 
   const loadSavedStates = useCallback(async () => {
-    const [mainSaved, allList] = await Promise.all([
-      isBreedSaved(item.breed),
-      getSavedBreeds(),
-    ]);
+    const allList = await getSavedBreeds();
     const map: Record<string, boolean> = {};
     for (const entry of allList) {
       map[entry.breed] = true;
     }
-    return { mainSaved, map };
+    return { mainSaved: Boolean(map[item.breed]), map };
   }, [item.breed]);
 
   const fetchBreedImages = useCallback(
-    async (isRefresh = false, isMounted?: () => boolean, subBreed?: string | null) => {
+    async (isMounted?: () => boolean, subBreed?: string | null) => {
       const canUpdate = () => (isMounted ? isMounted() : true);
       try {
-        if (isRefresh) {
-          if (canUpdate()) setRefreshing(true);
-        } else {
-          if (canUpdate()) setLoading(true);
-        }
-        if (canUpdate()) setError(null);
-
         const url = buildImagesUrl(item.breed, subBreed);
         const res = await fetch(url);
         if (!res.ok) {
@@ -79,6 +77,8 @@ export default function DetayScreen() {
         const list = Array.isArray(data?.message) ? data.message.slice(0, 3) : [];
         if (canUpdate()) {
           setImages(list);
+          setError(null);
+          setBrokenUris({});
         }
       } catch {
         if (canUpdate()) {
@@ -101,28 +101,44 @@ export default function DetayScreen() {
         if (active) {
           setSaved(mainSaved);
           setSavedKeys(map);
+          setStorageError(null);
         }
+      }).catch(() => {
+        if (active) setStorageError('Kaydedilen ırklar yüklenemedi.');
       });
-      void fetchBreedImages(false, () => active, defaultSubBreed);
+      void fetchBreedImages(() => active, selectedSubBreed);
       return () => {
         active = false;
       };
-    }, [defaultSubBreed, fetchBreedImages, loadSavedStates])
+    }, [fetchBreedImages, loadSavedStates, selectedSubBreed])
   );
 
-  const handleSelectSubBreed = async (subBreed: string) => {
+const handleImageError = useCallback((brokenUri: string) => {
+  setBrokenUris((prev) => ({ ...prev, [brokenUri]: true }));
+  setImages((prev) => prev.filter((uri) => uri !== brokenUri));
+  setPreviewUri((current) => (current === brokenUri ? null : current));
+}, []);
+
+  const handleSelectSubBreed = (subBreed: string) => {
     const nextSubBreed = selectedSubBreed === subBreed ? null : subBreed;
     setSubBreedSelection({ breedKey: item.breed, subBreed: nextSubBreed });
-    await fetchBreedImages(false, undefined, nextSubBreed);
+    setImages([]);
+    setLoading(true);
+    setError(null);
   };
 
   const handleMainSavePress = async () => {
-    if (!saved) {
-      const nextState = await toggleSavedBreed(item);
-      setSaved(nextState);
-      return;
+    try {
+      if (!saved) {
+        const nextState = await toggleSavedBreed(item);
+        setSaved(nextState);
+        setStorageError(null);
+        return;
+      }
+      setConfirmTarget(item);
+    } catch {
+      setStorageError('Kayıt güncellenemedi. Lütfen tekrar dene.');
     }
-    setConfirmTarget(item);
   };
 
   const handleToggleSubBreed = async (subBreed: string) => {
@@ -133,40 +149,58 @@ export default function DetayScreen() {
       subBreedCount: 0,
     };
 
-    if (savedKeys[subKey]) {
-      setConfirmTarget(subItem);
-      return;
-    }
+    try {
+      if (savedKeys[subKey]) {
+        setConfirmTarget(subItem);
+        return;
+      }
 
-    const nextState = await toggleSavedBreed(subItem);
-    setSavedKeys((prev) => ({ ...prev, [subKey]: nextState }));
+      const nextState = await toggleSavedBreed(subItem);
+      setSavedKeys((prev) => ({ ...prev, [subKey]: nextState }));
+      setStorageError(null);
+    } catch {
+      setStorageError('Kayıt güncellenemedi. Lütfen tekrar dene.');
+    }
   };
 
   const handleConfirmRemove = async () => {
-    if (!confirmTarget) return;
+    if (!confirmTarget || isRemoving) return;
     const target = confirmTarget;
-    setConfirmTarget(null);
-    const nextState = await toggleSavedBreed(target);
+    setIsRemoving(true);
+    try {
+      const nextState = await toggleSavedBreed(target);
 
-    if (target.breed === item.breed) {
-      setSaved(nextState);
-    } else {
-      setSavedKeys((prev) => ({ ...prev, [target.breed]: nextState }));
+      if (target.breed === item.breed) {
+        setSaved(nextState);
+      } else {
+        setSavedKeys((prev) => ({ ...prev, [target.breed]: nextState }));
+      }
+      setStorageError(null);
+      setConfirmTarget(null);
+    } catch {
+      setStorageError('Kayıt silinemedi. Lütfen tekrar dene.');
+    } finally {
+      setIsRemoving(false);
     }
   };
 
   const activePhotoTitle = selectedSubBreed
     ? `${selectedSubBreed} Fotoğrafları`
     : 'Rastgele Fotoğraflar';
+  const previewImages = images.filter((uri) => !brokenUris[uri]);
 
   return (
     <ScrollView
       style={styles.screen}
-      contentContainerStyle={styles.content}
+      contentContainerStyle={[styles.content, { paddingBottom: 28 + insets.bottom }]}
       refreshControl={
         <RefreshControl
           refreshing={refreshing}
-          onRefresh={() => void fetchBreedImages(true, undefined, selectedSubBreed)}
+          onRefresh={() => {
+            setRefreshing(true);
+            setError(null);
+            void fetchBreedImages(undefined, selectedSubBreed);
+          }}
         />
       }
     >
@@ -189,6 +223,8 @@ export default function DetayScreen() {
             </Text>
           </TouchableOpacity>
         </View>
+
+        {storageError && <Text style={styles.storageError}>{storageError}</Text>}
 
         {item.subBreeds.length > 0 && (
           <View style={styles.sectionCard}>
@@ -234,7 +270,11 @@ export default function DetayScreen() {
             <TouchableOpacity
               style={styles.refreshBtn}
               activeOpacity={0.8}
-              onPress={() => void fetchBreedImages(true, undefined, selectedSubBreed)}
+              onPress={() => {
+                setRefreshing(true);
+                setError(null);
+                void fetchBreedImages(undefined, selectedSubBreed);
+              }}
             >
               <Text style={styles.refreshBtnText}>Yenile</Text>
             </TouchableOpacity>
@@ -244,21 +284,62 @@ export default function DetayScreen() {
             <View style={styles.centerBox}>
               <ActivityIndicator size="large" color="#0f172a" />
             </View>
-          ) : error ? (
+          ) : error && images.length === 0 ? (
             <View style={styles.centerBox}>
               <Text style={styles.errorText}>{error}</Text>
+              <TouchableOpacity
+                style={styles.retryBtn}
+                activeOpacity={0.8}
+                onPress={() => {
+                  setLoading(true);
+                  setError(null);
+                  void fetchBreedImages(undefined, selectedSubBreed);
+                }}
+              >
+                <Text style={styles.retryBtnText}>Tekrar dene</Text>
+              </TouchableOpacity>
             </View>
           ) : (
-            <View style={styles.grid}>
-              {images.map((uri) => (
-                <Image
-                  key={uri}
-                  source={{ uri }}
-                  style={styles.photo}
-                  resizeMode="cover"
-                />
-              ))}
-            </View>
+            <>
+              {error && (
+                <View style={styles.inlineError}>
+                  <Text style={styles.errorText}>{error}</Text>
+                  <TouchableOpacity
+                    style={styles.retryBtn}
+                    activeOpacity={0.8}
+                    onPress={() => {
+                      setError(null);
+                      void fetchBreedImages(undefined, selectedSubBreed);
+                    }}
+                  >
+                    <Text style={styles.retryBtnText}>Tekrar dene</Text>
+                  </TouchableOpacity>
+                </View>
+              )}
+              {images.length === 0 ? (
+                <View style={styles.centerBox}>
+                  <Text style={styles.emptyText}>Fotoğraf bulunamadı.</Text>
+                </View>
+              ) : (
+                <View style={styles.grid}>
+  {images.map((uri) => (
+    <TouchableOpacity
+      key={uri}
+      style={styles.photoTouchable}
+      activeOpacity={0.85}
+      onPress={() => setPreviewUri(uri)}
+    >
+      <Image
+        source={{ uri }}
+        style={styles.photo}
+        resizeMode="cover"
+        onError={() => handleImageError(uri)}
+      />
+    </TouchableOpacity>
+  ))}
+</View>
+              )}
+            </>
           )}
         </View>
       </View>
@@ -267,7 +348,9 @@ export default function DetayScreen() {
         visible={confirmTarget !== null}
         transparent
         animationType="fade"
-        onRequestClose={() => setConfirmTarget(null)}
+        onRequestClose={() => {
+          if (!isRemoving) setConfirmTarget(null);
+        }}
       >
         <View style={styles.modalBackdrop}>
           <View style={styles.modalCard}>
@@ -277,10 +360,12 @@ export default function DetayScreen() {
                 ? `"${confirmTarget.breed}" ırkını kaydedilenlerden silmek istediğine emin misin?`
                 : ''}
             </Text>
+            {storageError && <Text style={styles.storageError}>{storageError}</Text>}
             <View style={styles.modalActions}>
               <TouchableOpacity
                 style={styles.cancelBtn}
                 activeOpacity={0.8}
+                disabled={isRemoving}
                 onPress={() => setConfirmTarget(null)}
               >
                 <Text style={styles.cancelBtnText}>Hayır</Text>
@@ -288,6 +373,7 @@ export default function DetayScreen() {
               <TouchableOpacity
                 style={styles.confirmBtn}
                 activeOpacity={0.8}
+                disabled={isRemoving}
                 onPress={() => void handleConfirmRemove()}
               >
                 <Text style={styles.confirmBtnText}>Evet</Text>
@@ -296,15 +382,97 @@ export default function DetayScreen() {
           </View>
         </View>
       </Modal>
+
+      <Modal
+        visible={Boolean(previewUri && !brokenUris[previewUri])}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setPreviewUri(null)}
+      >
+        <Pressable
+          style={styles.previewBackdrop}
+          onPress={() => setPreviewUri(null)}
+          accessibilityLabel="Fotoğraf önizlemesini kapat"
+        >
+          <Pressable
+            style={styles.previewCard}
+            onPress={(event) => event.stopPropagation()}
+          >
+            {previewUri && (
+              <>
+                <Image
+                  source={{ uri: previewUri }}
+                  style={styles.previewImage}
+                  resizeMode="cover"
+                  onError={() => {
+                    setBrokenUris((prev) => ({ ...prev, [previewUri]: true }));
+                    setPreviewUri(null);
+                  }}
+                />
+
+                {previewImages.length > 1 && (
+                  <View style={styles.previewNavRow}>
+                    <TouchableOpacity
+                      style={styles.arrowBtn}
+                      activeOpacity={0.8}
+                      onPress={() => {
+                        const idx = previewImages.indexOf(previewUri);
+                        const prevIdx = (idx - 1 + previewImages.length) % previewImages.length;
+                        setPreviewUri(previewImages[prevIdx]);
+                      }}
+                    >
+                      <Text style={styles.arrowBtnText}>‹</Text>
+                    </TouchableOpacity>
+
+                    <Text style={styles.previewCounter}>
+                      {previewImages.indexOf(previewUri) + 1} / {previewImages.length}
+                    </Text>
+
+                    <TouchableOpacity
+                      style={styles.arrowBtn}
+                      activeOpacity={0.8}
+                      onPress={() => {
+                        const idx = previewImages.indexOf(previewUri);
+                        const nextIdx = (idx + 1) % previewImages.length;
+                        setPreviewUri(previewImages[nextIdx]);
+                      }}
+                    >
+                      <Text style={styles.arrowBtnText}>›</Text>
+                    </TouchableOpacity>
+                  </View>
+                )}
+              </>
+            )}
+          </Pressable>
+        </Pressable>
+      </Modal>
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
+  grid: {
+  flexDirection: 'row',
+  flexWrap: 'wrap',
+  justifyContent: 'flex-start',
+  gap: 8,
+},
+photoTouchable: {
+  width: '31.5%',
+  aspectRatio: 1,
+  borderRadius: 10,
+  overflow: 'hidden',
+  backgroundColor: '#e2e8f0',
+},
+photo: {
+  width: '100%',
+  height: '100%',
+},
   screen: {
     flex: 1,
     backgroundColor: '#f1f5f9',
   },
+
   content: {
     paddingBottom: 28,
   },
@@ -315,6 +483,18 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingTop: 14,
     gap: 12,
+  },
+  
+  storageError: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#dc2626',
+    backgroundColor: '#fef2f2',
+    borderWidth: 1,
+    borderColor: '#fecaca',
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
   },
   headerCard: {
     flexDirection: 'row',
@@ -345,6 +525,8 @@ const styles = StyleSheet.create({
     backgroundColor: '#0f172a',
     paddingHorizontal: 14,
     paddingVertical: 10,
+    minHeight: 44,
+    justifyContent: 'center',
     borderRadius: 10,
   },
   saveBtnSaved: {
@@ -385,7 +567,9 @@ const styles = StyleSheet.create({
   chip: {
     flex: 1,
     paddingHorizontal: 14,
-    paddingVertical: 9,
+    paddingVertical: 10,
+    minHeight: 44,
+    justifyContent: 'center',
     borderRadius: 10,
     backgroundColor: '#f8fafc',
     borderWidth: 1,
@@ -406,7 +590,9 @@ const styles = StyleSheet.create({
   },
   subSaveBtn: {
     paddingHorizontal: 12,
-    paddingVertical: 8,
+    paddingVertical: 10,
+    minHeight: 44,
+    justifyContent: 'center',
     borderRadius: 8,
     backgroundColor: '#eff6ff',
     borderWidth: 1,
@@ -431,7 +617,9 @@ const styles = StyleSheet.create({
   },
   refreshBtn: {
     paddingHorizontal: 12,
-    paddingVertical: 6,
+    paddingVertical: 10,
+    minHeight: 44,
+    justifyContent: 'center',
     borderRadius: 8,
     backgroundColor: '#f8fafc',
     borderWidth: 1,
@@ -446,23 +634,51 @@ const styles = StyleSheet.create({
     minHeight: 160,
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 10,
   },
   errorText: {
     fontSize: 13,
     fontWeight: '600',
     color: '#dc2626',
+    textAlign: 'center',
   },
-  grid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 10,
+  emptyText: {
+    fontSize: 14,
+    color: '#64748b',
+    textAlign: 'center',
   },
-  photo: {
-    width: '31.8%',
-    minWidth: 100,
-    height: 150,
-    borderRadius: 10,
+  inlineError: {
+    alignItems: 'center',
+    gap: 8,
+  },
+  retryBtn: {
+    backgroundColor: '#0f172a',
+    paddingHorizontal: 16,
+    paddingVertical: 9,
+    borderRadius: 8,
+  },
+  retryBtnText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#ffffff',
+  },
+ 
+  brokenOverlay: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
     backgroundColor: '#e2e8f0',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 4,
+  },
+  brokenText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#475569',
+    textAlign: 'center',
   },
   modalBackdrop: {
     flex: 1,
@@ -497,7 +713,8 @@ const styles = StyleSheet.create({
   },
   cancelBtn: {
     paddingHorizontal: 16,
-    paddingVertical: 9,
+    paddingVertical: 12,
+    minHeight: 44,
     borderRadius: 8,
     backgroundColor: '#f1f5f9',
   },
@@ -508,7 +725,8 @@ const styles = StyleSheet.create({
   },
   confirmBtn: {
     paddingHorizontal: 16,
-    paddingVertical: 9,
+    paddingVertical: 12,
+    minHeight: 44,
     borderRadius: 8,
     backgroundColor: '#dc2626',
   },
@@ -516,5 +734,54 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '600',
     color: '#ffffff',
+  },
+  previewBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.55)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 20,
+  },
+  previewCard: {
+    width: '100%',
+    maxWidth: 420,
+    backgroundColor: '#ffffff',
+    borderRadius: 16,
+    padding: 12,
+    gap: 10,
+    elevation: 8,
+  },
+  previewImage: {
+    width: '100%',
+    height: 310,
+    borderRadius: 12,
+    backgroundColor: '#e2e8f0',
+  },
+  previewNavRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 6,
+  },
+  arrowBtn: {
+    width: 48,
+    height: 48,
+    borderRadius: 10,
+    backgroundColor: '#f1f5f9',
+    borderWidth: 1,
+    borderColor: '#cbd5e1',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  arrowBtnText: {
+    fontSize: 22,
+    lineHeight: 24,
+    fontWeight: '700',
+    color: '#0f172a',
+  },
+  previewCounter: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#334155',
   },
 });

@@ -1,9 +1,10 @@
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
+  RefreshControl,
   StyleSheet,
   Text,
   TextInput,
@@ -24,62 +25,79 @@ export default function ListeScreen() {
 
   const [breeds, setBreeds] = useState<BreedItem[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
+  const [refreshing, setRefreshing] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState<string>('');
   const [submittedQuery, setSubmittedQuery] = useState<string>('');
   const [recentSearches, setRecentSearches] = useState<string[]>([]);
+  const [storageError, setStorageError] = useState<string | null>(null);
 
   const inputRef = useRef<React.ElementRef<typeof TextInput>>(null);
+
+  const fetchBreeds = useCallback(async (): Promise<BreedItem[]> => {
+    const res = await fetch(API_URL);
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status}`);
+    }
+    const data = await res.json();
+    const messageObj: Record<string, string[]> = data?.message ?? {};
+
+    return Object.keys(messageObj)
+      .filter((breedName) => /^[a-d]/i.test(breedName.trim()))
+      .sort((a, b) => a.localeCompare(b))
+      .map((breedName) => {
+        const subBreeds = Array.isArray(messageObj[breedName]) ? messageObj[breedName] : [];
+        return {
+          breed: breedName,
+          subBreeds,
+          subBreedCount: subBreeds.length,
+        };
+      });
+  }, []);
+
+  const loadBreeds = useCallback(async () => {
+    try {
+      setBreeds(await fetchBreeds());
+      setError(null);
+    } catch {
+      setError('Veri alınamadı. İnternet bağlantını kontrol et.');
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, [fetchBreeds]);
 
   useEffect(() => {
     let active = true;
 
-    getRecentSearches().then((items) => {
-      if (active) setRecentSearches(items);
-    });
-
-    const loadBreeds = async () => {
-      try {
-        setLoading(true);
-        setError(null);
-        const res = await fetch(API_URL);
-        if (!res.ok) {
-          throw new Error(`HTTP ${res.status}`);
-        }
-        const data = await res.json();
-        const messageObj: Record<string, string[]> = data?.message ?? {};
-
-        const filtered: BreedItem[] = Object.keys(messageObj)
-          .filter((breedName) => /^[a-d]/i.test(breedName.trim()))
-          .sort((a, b) => a.localeCompare(b))
-          .map((breedName) => {
-            const subBreeds = Array.isArray(messageObj[breedName]) ? messageObj[breedName] : [];
-            return {
-              breed: breedName,
-              subBreeds,
-              subBreedCount: subBreeds.length,
-            };
-          });
-
+    getRecentSearches()
+      .then((items) => {
         if (active) {
-          setBreeds(filtered);
+          setRecentSearches(items);
+          setStorageError(null);
         }
-      } catch {
-        if (active) {
-          setError('Veri alınamadı.');
-        }
-      } finally {
-        if (active) {
-          setLoading(false);
-        }
-      }
-    };
+      })
+      .catch(() => {
+        if (active) setStorageError('Son aramalar yüklenemedi.');
+      });
 
-    loadBreeds();
+    void fetchBreeds()
+      .then((items) => {
+        if (active) {
+          setBreeds(items);
+          setError(null);
+        }
+      })
+      .catch(() => {
+        if (active) setError('Veri alınamadı. İnternet bağlantını kontrol et.');
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
     return () => {
       active = false;
     };
-  }, []);
+  }, [fetchBreeds]);
 
   const visibleBreeds = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -108,14 +126,25 @@ export default function ListeScreen() {
       return;
     }
 
-    const updated = await addRecentSearch(term);
-    setRecentSearches(updated);
-    setSubmittedQuery(term);
+    try {
+      const updated = await addRecentSearch(term);
+      setRecentSearches(updated);
+      setSubmittedQuery(term);
+      setStorageError(null);
+    } catch {
+      setSubmittedQuery(term);
+      setStorageError('Son arama kaydedilemedi.');
+    }
   };
 
   const handleClearRecent = async () => {
-    const empty = await clearRecentSearches();
-    setRecentSearches(empty);
+    try {
+      const empty = await clearRecentSearches();
+      setRecentSearches(empty);
+      setStorageError(null);
+    } catch {
+      setStorageError('Arama geçmişi temizlenemedi.');
+    }
   };
 
   const handleResetSearch = () => {
@@ -131,10 +160,21 @@ export default function ListeScreen() {
     );
   }
 
-  if (error) {
+  if (error && breeds.length === 0) {
     return (
       <View style={styles.center}>
         <Text style={styles.errorText}>{error}</Text>
+        <TouchableOpacity
+          style={styles.retryBtn}
+          activeOpacity={0.8}
+          onPress={() => {
+            setLoading(true);
+            setError(null);
+            void loadBreeds();
+          }}
+        >
+          <Text style={styles.retryBtnText}>Tekrar dene</Text>
+        </TouchableOpacity>
       </View>
     );
   }
@@ -147,7 +187,7 @@ export default function ListeScreen() {
             ref={inputRef}
             value={query}
             onChangeText={handleChangeText}
-            onSubmitEditing={() => handleSearchAction()}
+            onSubmitEditing={() => void handleSearchAction()}
             returnKeyType="search"
             blurOnSubmit={false}
             placeholder="Irk ara (A–D)..."
@@ -164,18 +204,20 @@ export default function ListeScreen() {
           <TouchableOpacity
             style={styles.searchBtn}
             activeOpacity={0.75}
-            onPress={() => handleSearchAction()}
+            onPress={() => void handleSearchAction()}
             hitSlop={6}
           >
             <Text style={styles.searchBtnText}>🔍</Text>
           </TouchableOpacity>
         </View>
 
+        {storageError && <Text style={styles.storageError}>{storageError}</Text>}
+
         {recentSearches.length > 0 && (
           <View style={styles.recentBlock}>
             <View style={styles.recentHeader}>
               <Text style={styles.recentLabel}>Son aramalar</Text>
-              <TouchableOpacity onPress={handleClearRecent} hitSlop={8}>
+              <TouchableOpacity onPress={() => void handleClearRecent()} hitSlop={8}>
                 <Text style={styles.clearRecentText}>Geçmişi temizle</Text>
               </TouchableOpacity>
             </View>
@@ -189,7 +231,12 @@ export default function ListeScreen() {
                     onPress={() => {
                       setQuery(term);
                       setSubmittedQuery(term);
-                      addRecentSearch(term).then(setRecentSearches);
+                      void addRecentSearch(term)
+                        .then((updated) => {
+                          setRecentSearches(updated);
+                          setStorageError(null);
+                        })
+                        .catch(() => setStorageError('Son arama kaydedilemedi.'));
                     }}
                   >
                     <Text style={[styles.chipText, activeChip && styles.chipTextActive]}>
@@ -203,7 +250,11 @@ export default function ListeScreen() {
         )}
 
         <View style={styles.listToolbar}>
-          <Text style={styles.countText}>{visibleBreeds.length} ırk listeleniyor</Text>
+          <Text style={styles.countText}>
+            {query.trim() && visibleBreeds.length === 0
+              ? '0 eşleşme'
+              : `${visibleBreeds.length} ırk listeleniyor`}
+          </Text>
           {query.trim().length > 0 && (
             <TouchableOpacity onPress={handleResetSearch} hitSlop={8}>
               <Text style={styles.clearRecentText}>Aramayı sıfırla</Text>
@@ -211,14 +262,42 @@ export default function ListeScreen() {
           )}
         </View>
 
+        {error && (
+          <View style={styles.inlineError}>
+            <Text style={styles.errorText}>{error}</Text>
+            <TouchableOpacity
+              style={styles.retryBtn}
+              activeOpacity={0.8}
+              onPress={() => {
+                setError(null);
+                void loadBreeds();
+              }}
+            >
+              <Text style={styles.retryBtnText}>Tekrar dene</Text>
+            </TouchableOpacity>
+          </View>
+        )}
+
         <FlatList
           data={visibleBreeds}
           keyExtractor={(item) => item.breed}
           contentContainerStyle={styles.listContent}
           showsVerticalScrollIndicator={false}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={() => {
+                setRefreshing(true);
+                setError(null);
+                void loadBreeds();
+              }}
+            />
+          }
           ListEmptyComponent={
             <View style={styles.center}>
-              <Text style={styles.emptyText}>Sonuç bulunamadı</Text>
+              <Text style={styles.emptyText}>
+                {query.trim() ? '0 eşleşme bulundu.' : 'Irk bulunamadı.'}
+              </Text>
             </View>
           }
           renderItem={({ item }) => (
@@ -253,6 +332,17 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: '#f1f5f9',
   },
+  storageError: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#dc2626',
+    marginBottom: 8,
+  },
+  inlineError: {
+    alignItems: 'center',
+    gap: 8,
+    paddingVertical: 8,
+  },
   inner: {
     flex: 1,
     width: '100%',
@@ -266,6 +356,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     padding: 24,
+    gap: 12,
   },
   searchBox: {
     flexDirection: 'row',
@@ -291,8 +382,8 @@ const styles = StyleSheet.create({
     marginHorizontal: 8,
   },
   searchBtn: {
-    width: 34,
-    height: 34,
+    width: 40,
+    height: 40,
     borderRadius: 9,
     backgroundColor: '#f8fafc',
     borderWidth: 1,
@@ -335,7 +426,8 @@ const styles = StyleSheet.create({
   },
   chip: {
     paddingHorizontal: 12,
-    paddingVertical: 6,
+    paddingVertical: 10,
+    minHeight: 44,
     borderRadius: 999,
     backgroundColor: '#f8fafc',
     borderWidth: 1,
@@ -376,6 +468,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#ffffff',
     paddingHorizontal: 16,
     paddingVertical: 13,
+    minHeight: 64,
     borderRadius: 12,
     borderWidth: 1,
     borderColor: '#e2e8f0',
@@ -424,5 +517,17 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '600',
     color: '#dc2626',
+    textAlign: 'center',
+  },
+  retryBtn: {
+    backgroundColor: '#0f172a',
+    paddingHorizontal: 18,
+    paddingVertical: 10,
+    borderRadius: 9,
+  },
+  retryBtnText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#ffffff',
   },
 });

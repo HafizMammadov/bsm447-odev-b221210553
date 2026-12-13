@@ -17,26 +17,38 @@ export default function KaydedilenlerScreen() {
   const [savedBreeds, setSavedBreeds] = useState<BreedItem[]>([]);
   const [removingBreed, setRemovingBreed] = useState<string | null>(null);
   const [pendingItem, setPendingItem] = useState<BreedItem | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const loadSaved = useCallback(async () => {
     const list = await getSavedBreeds();
-    setSavedBreeds(Array.isArray(list) ? list : []);
+    setSavedBreeds(list);
   }, []);
 
   useFocusEffect(
     useCallback(() => {
-      void loadSaved();
+      void loadSaved().then(
+        () => setActionError(null),
+        () => setActionError('Kaydedilen ırklar yüklenemedi.')
+      );
     }, [loadSaved])
   );
 
   const handleConfirmRemove = async () => {
     if (!pendingItem || removingBreed === pendingItem.breed) return;
     const target = pendingItem;
-    setPendingItem(null);
     setRemovingBreed(target.breed);
+    setActionError(null);
     try {
       await toggleSavedBreed(target);
-      await loadSaved();
+      setPendingItem(null);
+      setSavedBreeds((current) => current.filter((item) => item.breed !== target.breed));
+      try {
+        await loadSaved();
+      } catch {
+        setActionError('Kayıt silindi ancak liste yenilenemedi.');
+      }
+    } catch {
+      setActionError('Kayıt silinemedi. Lütfen tekrar dene.');
     } finally {
       setRemovingBreed(null);
     }
@@ -49,47 +61,53 @@ export default function KaydedilenlerScreen() {
           {savedBreeds.length} kayıtlı ırk
         </Text>
 
+        {actionError && !pendingItem && (
+          <Text style={styles.errorBanner}>{actionError}</Text>
+        )}
+
         <FlatList
           data={savedBreeds}
           keyExtractor={(item) => item.breed}
           contentContainerStyle={styles.listContent}
           showsVerticalScrollIndicator={false}
           ListEmptyComponent={
-            <View style={styles.emptyCard}>
-              <Text style={styles.emptyTitle}>Henüz kayıtlı ırk yok</Text>
-              <Text style={styles.emptySubtitle}>
-                Liste sekmesinden bir ırka girip Kaydet butonuna basarak buraya ekleyebilirsin.
-              </Text>
-              <TouchableOpacity
-                style={styles.goListBtn}
-                activeOpacity={0.8}
-                onPress={() => navigation.navigate('AnaTabs', { screen: 'Liste' } as never)}
-              >
-                <Text style={styles.goListBtnText}>Irk Listesine Git</Text>
-              </TouchableOpacity>
-            </View>
+            actionError ? undefined : (
+              <View style={styles.emptyCard}>
+                <Text style={styles.emptyTitle}>Henüz kayıtlı ırk yok</Text>
+                <Text style={styles.emptySubtitle}>
+                  Liste sekmesinden bir ırka girip Kaydet butonuna basarak buraya ekleyebilirsin.
+                </Text>
+                <TouchableOpacity
+                  style={styles.goListBtn}
+                  activeOpacity={0.8}
+                  onPress={() => navigation.navigate('AnaTabs', { screen: 'Liste' })}
+                >
+                  <Text style={styles.goListBtnText}>Irk Listesine Git</Text>
+                </TouchableOpacity>
+              </View>
+            )
           }
           renderItem={({ item }) => {
             const isRemoving = removingBreed === item.breed;
             const [mainBreed, subBreed] = item.breed.split('.');
             return (
-              <TouchableOpacity
-                style={styles.card}
-                activeOpacity={0.75}
-                onPress={() => navigation.navigate('Detay', { item })}
-              >
-                <View style={styles.cardLeft}>
-                  <Text style={styles.breedName}>
+              <View style={styles.card}>
+                <TouchableOpacity
+                  style={styles.cardLeft}
+                  activeOpacity={0.75}
+                  onPress={() => navigation.navigate('Detay', { item })}
+                >
+                  <Text style={styles.breedName} numberOfLines={1} ellipsizeMode="tail">
                     {subBreed ? `${mainBreed} • ${subBreed}` : item.breed}
                   </Text>
-                  <Text style={styles.metaText}>
+                  <Text style={styles.metaText} numberOfLines={2}>
                     {subBreed
                       ? 'Alt ırk kaydı'
                       : item.subBreedCount > 0
                       ? `${item.subBreedCount} alt ırk (${item.subBreeds.join(' • ')})`
                       : 'Alt ırk kaydı yok'}
                   </Text>
-                </View>
+                </TouchableOpacity>
 
                 <TouchableOpacity
                   style={[styles.removeBtn, isRemoving && styles.removeBtnDisabled]}
@@ -101,7 +119,7 @@ export default function KaydedilenlerScreen() {
                     {isRemoving ? '...' : 'Çıkar'}
                   </Text>
                 </TouchableOpacity>
-              </TouchableOpacity>
+              </View>
             );
           }}
         />
@@ -121,6 +139,7 @@ export default function KaydedilenlerScreen() {
                 ? `"${pendingItem.breed}" ırkını kaydedilenlerden silmek istediğine emin misin?`
                 : ''}
             </Text>
+            {actionError && <Text style={styles.errorBanner}>{actionError}</Text>}
             <View style={styles.modalActions}>
               <TouchableOpacity
                 style={styles.cancelBtn}
@@ -164,6 +183,18 @@ const styles = StyleSheet.create({
     marginBottom: 8,
     paddingLeft: 2,
   },
+  errorBanner: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#dc2626',
+    backgroundColor: '#fef2f2',
+    borderColor: '#fecaca',
+    borderWidth: 1,
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    marginBottom: 8,
+  },
   listContent: {
     paddingBottom: 24,
     gap: 9,
@@ -203,6 +234,7 @@ const styles = StyleSheet.create({
     paddingVertical: 7,
     borderRadius: 8,
     minWidth: 56,
+    minHeight: 44,
     alignItems: 'center',
   },
   removeBtnDisabled: {
@@ -238,6 +270,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#0f172a',
     paddingHorizontal: 16,
     paddingVertical: 9,
+    minHeight: 44,
     borderRadius: 9,
   },
   goListBtnText: {
@@ -278,7 +311,8 @@ const styles = StyleSheet.create({
   },
   cancelBtn: {
     paddingHorizontal: 16,
-    paddingVertical: 9,
+    paddingVertical: 12,
+    minHeight: 44,
     borderRadius: 8,
     backgroundColor: '#f1f5f9',
   },
@@ -289,7 +323,8 @@ const styles = StyleSheet.create({
   },
   confirmBtn: {
     paddingHorizontal: 16,
-    paddingVertical: 9,
+    paddingVertical: 12,
+    minHeight: 44,
     borderRadius: 8,
     backgroundColor: '#dc2626',
   },
