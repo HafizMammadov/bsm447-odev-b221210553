@@ -1,19 +1,19 @@
 # Köpek Irkları (A–D) — BSM447 Mobil Uygulama Geliştirme Dönem Ödevi
 
-- **Öğrenci No:** <B221210553>
+- **Öğrenci No:** B221210553
 - **Konu ve Varyant:** K33 Köpek Irkları — Varyant a (A–D ile başlayan ırklar)
 - **Ek Kural:** 8. Son 5 arama (Arama kutusunun altında son 5 arama çip olarak görünür; dokunulduğunda o arama yapılır)
 - **Kalıcı Veri Yöntemi:** `AsyncStorage` (`@react-native-async-storage/async-storage`)
 
 ## Proje Tanıtımı
 
-Bu proje, BSM447 Mobil Uygulama Geliştirme dersi kapsamında React Native ve Expo (TypeScript) kullanılarak geliştirilmiş tek bir mobil uygulamadır. Veri, uygulama çalışırken doğrudan [Dog CEO API](https://dog.ceo/dog-api/) (`https://dog.ceo/api/breeds/list/all` ve `https://dog.ceo/api/breed/{ırk}/images/random/3`) üzerinden çekilir[cite: 22, 37].
+Bu proje, BSM447 Mobil Uygulama Geliştirme dersi kapsamında React Native ve Expo (TypeScript) kullanılarak geliştirilmiş tek bir mobil uygulamadır. Veri, uygulama çalışırken doğrudan [Dog CEO API](https://dog.ceo/dog-api/) (`https://dog.ceo/api/breeds/list/all` ve `https://dog.ceo/api/breed/{ırk}/images/random/3`) üzerinden çekilir.
 
 ### Ekranlar ve Yapı
 
-- **Liste (`Bottom Tab Navigator`):** API'den gelen nesne `Object.keys` ile diziye çevrilir, **A–D** ile başlayan ırklar süzülür ve `FlatList` (`keyExtractor`) üzerinde ırk adı ve alt ırk sayısıyla gösterilir. Üstteki arama kutusu büyük/küçük harfe duyarsız arama yapar; altında **Son 5 arama** çipleri yer alır ve dokunulduğunda ilgili aramayı çalıştırır[cite: 22, 23, 37].
-- **Detay (`Native Stack Navigator`):** Alt sekmelerin üzerinde açılır; seçilen kaydı `route.params` ile alır, ilgili ırk için 3 rastgele görseli ve alt ırkları listeler, **Kaydet / Kaydedilenlerden çıkar** aksiyonunu sunar[cite: 22, 37].
-- **Kaydedilenler (`Bottom Tab Navigator`):** Kaydedilen kayıtları `AsyncStorage` üzerinde saklar ve uygulama kapatılıp açıldığında yerinde durmalarını sağlar[cite: 22].
+- **Liste (`Bottom Tab Navigator`):** API'den gelen nesne `Object.keys` ile diziye çevrilir, **A–D** ile başlayan ırklar süzülür ve `FlatList` (`keyExtractor`) üzerinde ırk adı ve alt ırk sayısıyla gösterilir. Üstteki arama kutusu büyük/küçük harfe duyarsız arama yapar; altında **Son 5 arama** çipleri yer alır ve dokunulduğunda ilgili aramayı çalıştırır.
+- **Detay (`Native Stack Navigator`):** Alt sekmelerin üzerinde açılır; seçilen kaydı `route.params` ile alır, ilgili ırk için 3 rastgele görseli ve alt ırkları listeler, **Kaydet / Kaydedilenlerden çıkar** aksiyonunu sunar.
+- **Kaydedilenler (`Bottom Tab Navigator`):** Kaydedilen kayıtları `AsyncStorage` üzerinde saklar ve uygulama kapatılıp açıldığında yerinde durmalarını sağlar.
 
 ## Bağlantılar
 
