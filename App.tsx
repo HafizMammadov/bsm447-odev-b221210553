@@ -1,13 +1,15 @@
-import { registerRootComponent } from 'expo';
+import { NavigationContainer } from '@react-navigation/native';
+import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import AppNavigator from './src/navigation/AppNavigator';
 
-function App() {
+export default function App() {
   return (
     <SafeAreaProvider>
-      <AppNavigator />
+      <NavigationContainer>
+        <StatusBar style="dark" />
+        <AppNavigator />
+      </NavigationContainer>
     </SafeAreaProvider>
   );
 }
-
-registerRootComponent(App);

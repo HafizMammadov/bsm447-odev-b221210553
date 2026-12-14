@@ -1,17 +1,23 @@
 import { useFocusEffect } from '@react-navigation/native';
-import { useCallback, useEffect, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { AppState, StyleSheet, Text, View } from 'react-native';
 import { getSavedBreeds, subscribeSavedBreeds } from '../../storage/savedBreeds';
 
 export function KaydedilenlerTabBadge() {
   const [count, setCount] = useState<number | null>(null);
+  const requestId = useRef(0);
 
   const loadCount = useCallback(async () => {
+    const currentRequestId = ++requestId.current;
     try {
       const list = await getSavedBreeds();
-      setCount(list.length);
-    } catch {
-      setCount(null);
+      if (currentRequestId === requestId.current) {
+        setCount(list.length);
+      }
+    } catch (error) {
+      if (currentRequestId === requestId.current) {
+        console.error('Kaydedilenler rozeti güncellenemedi.', error);
+      }
     }
   }, []);
 
@@ -21,14 +27,31 @@ export function KaydedilenlerTabBadge() {
     }, [loadCount])
   );
 
-  useEffect(
-    () => subscribeSavedBreeds(() => void loadCount()),
-    [loadCount]
-  );
+  useEffect(() => {
+    const appStateSubscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        void loadCount();
+      }
+    });
+    const unsubscribe = subscribeSavedBreeds((savedBreeds) => {
+      requestId.current += 1;
+      setCount(savedBreeds.length);
+    });
+    void Promise.resolve().then(loadCount);
+
+    return () => {
+      appStateSubscription.remove();
+      unsubscribe();
+    };
+  }, [loadCount]);
+
+  if (!(typeof count === 'number' && count > 0)) {
+    return null;
+  }
 
   return (
     <View style={styles.badge}>
-      {count !== null && <Text style={styles.badgeText}>{count}</Text>}
+      <Text style={styles.badgeText}>{count}</Text>
     </View>
   );
 }

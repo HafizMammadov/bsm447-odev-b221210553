@@ -11,7 +11,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { BreedItem, RootStackParamList } from '../navigation/AppNavigator';
+import { BreedItem, ListeStackParamList } from '../navigation/AppNavigator';
 import {
   addRecentSearch,
   clearRecentSearches,
@@ -21,7 +21,7 @@ import {
 const API_URL = 'https://dog.ceo/api/breeds/list/all';
 
 export default function ListeScreen() {
-  const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
+  const navigation = useNavigation<NativeStackNavigationProp<ListeStackParamList>>();
 
   const [breeds, setBreeds] = useState<BreedItem[]>([]);
   const [loading, setLoading] = useState<boolean>(true);

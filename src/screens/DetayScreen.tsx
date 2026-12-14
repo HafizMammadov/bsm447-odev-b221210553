@@ -1,10 +1,9 @@
 import { RouteProp, useFocusEffect, useRoute } from '@react-navigation/native';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
   Modal,
-  Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -12,11 +11,15 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { BreedItem, RootStackParamList } from '../navigation/AppNavigator';
-import { getSavedBreeds, toggleSavedBreed } from '../storage/savedBreeds';
+import { ToastBanner } from '../components/ui/ToastBanner';
+import { BreedItem, ListeStackParamList } from '../navigation/AppNavigator';
+import {
+  getSavedBreeds,
+  subscribeSavedBreeds,
+  toggleSavedBreed,
+} from '../storage/savedBreeds';
 
-type DetayRouteProp = RouteProp<RootStackParamList, 'Detay'>;
+type DetayRouteProp = RouteProp<ListeStackParamList, 'Detay'>;
 
 function buildImagesUrl(breedKey: string, subBreed?: string | null): string {
   const parts = breedKey.split('.');
@@ -28,9 +31,13 @@ function buildImagesUrl(breedKey: string, subBreed?: string | null): string {
   return `https://dog.ceo/api/breed/${mainBreed}/images/random/3`;
 }
 
+function formatBreedLabel(breedKey: string): string {
+  const parts = breedKey.split('.');
+  return parts.length > 1 ? `${parts[0]} • ${parts[1]}` : breedKey;
+}
+
 export default function DetayScreen() {
   const route = useRoute<DetayRouteProp>();
-  const insets = useSafeAreaInsets();
   const { item } = route.params;
   const defaultSubBreed = item.breed.split('.')[1] ?? null;
 
@@ -43,17 +50,33 @@ export default function DetayScreen() {
     subBreedSelection?.breedKey === item.breed
       ? subBreedSelection.subBreed
       : defaultSubBreed;
+  const selectedSubBreedRef = useRef<string | null>(selectedSubBreed);
+
+  useEffect(() => {
+    selectedSubBreedRef.current = selectedSubBreed;
+  }, [selectedSubBreed]);
 
   const [loading, setLoading] = useState<boolean>(true);
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState<boolean>(false);
   const [savedKeys, setSavedKeys] = useState<Record<string, boolean>>({});
-  const [storageError, setStorageError] = useState<string | null>(null);
   const [confirmTarget, setConfirmTarget] = useState<BreedItem | null>(null);
-  const [isRemoving, setIsRemoving] = useState<boolean>(false);
   const [previewUri, setPreviewUri] = useState<string | null>(null);
   const [brokenUris, setBrokenUris] = useState<Record<string, boolean>>({});
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const savedStateRevision = useRef(0);
+
+  const showToast = useCallback((text: string) => {
+    setToastMessage(null);
+    requestAnimationFrame(() => {
+      setToastMessage(text);
+    });
+  }, []);
+
+  const dismissToast = useCallback(() => {
+    setToastMessage(null);
+  }, []);
 
   const loadSavedStates = useCallback(async () => {
     const allList = await getSavedBreeds();
@@ -61,13 +84,37 @@ export default function DetayScreen() {
     for (const entry of allList) {
       map[entry.breed] = true;
     }
-    return { mainSaved: Boolean(map[item.breed]), map };
+    return { mainSaved: map[item.breed] === true, map };
+  }, [item.breed]);
+
+  useEffect(() => {
+    const unsubscribe = subscribeSavedBreeds((allList) => {
+      savedStateRevision.current += 1;
+      const map: Record<string, boolean> = {};
+      for (const entry of allList) {
+        map[entry.breed] = true;
+      }
+      setSaved(map[item.breed] === true);
+      setSavedKeys(map);
+    });
+
+    return unsubscribe;
   }, [item.breed]);
 
   const fetchBreedImages = useCallback(
-    async (isMounted?: () => boolean, subBreed?: string | null) => {
+    async (isRefresh = false, isMounted?: () => boolean, subBreed?: string | null) => {
       const canUpdate = () => (isMounted ? isMounted() : true);
       try {
+        if (isRefresh) {
+          if (canUpdate()) setRefreshing(true);
+        } else {
+          if (canUpdate()) setLoading(true);
+        }
+        if (canUpdate()) {
+          setError(null);
+          setBrokenUris({});
+        }
+
         const url = buildImagesUrl(item.breed, subBreed);
         const res = await fetch(url);
         if (!res.ok) {
@@ -77,8 +124,6 @@ export default function DetayScreen() {
         const list = Array.isArray(data?.message) ? data.message.slice(0, 3) : [];
         if (canUpdate()) {
           setImages(list);
-          setError(null);
-          setBrokenUris({});
         }
       } catch {
         if (canUpdate()) {
@@ -97,48 +142,42 @@ export default function DetayScreen() {
   useFocusEffect(
     useCallback(() => {
       let active = true;
+      const revisionAtLoad = savedStateRevision.current;
       void loadSavedStates().then(({ mainSaved, map }) => {
-        if (active) {
+        if (active && revisionAtLoad === savedStateRevision.current) {
           setSaved(mainSaved);
           setSavedKeys(map);
-          setStorageError(null);
         }
-      }).catch(() => {
-        if (active) setStorageError('Kaydedilen ırklar yüklenemedi.');
       });
-      void fetchBreedImages(() => active, selectedSubBreed);
+      void fetchBreedImages(false, () => active, selectedSubBreedRef.current);
       return () => {
         active = false;
       };
-    }, [fetchBreedImages, loadSavedStates, selectedSubBreed])
+    }, [fetchBreedImages, loadSavedStates])
   );
 
-const handleImageError = useCallback((brokenUri: string) => {
-  setBrokenUris((prev) => ({ ...prev, [brokenUri]: true }));
-  setImages((prev) => prev.filter((uri) => uri !== brokenUri));
-  setPreviewUri((current) => (current === brokenUri ? null : current));
-}, []);
+  const handleImageError = useCallback((brokenUri: string) => {
+    setBrokenUris((prev) => ({ ...prev, [brokenUri]: true }));
+    setImages((prev) => prev.filter((uri) => uri !== brokenUri));
+    setPreviewUri((current) => (current === brokenUri ? null : current));
+  }, []);
 
-  const handleSelectSubBreed = (subBreed: string) => {
+  const handleSelectSubBreed = async (subBreed: string) => {
     const nextSubBreed = selectedSubBreed === subBreed ? null : subBreed;
     setSubBreedSelection({ breedKey: item.breed, subBreed: nextSubBreed });
-    setImages([]);
-    setLoading(true);
-    setError(null);
+    await fetchBreedImages(false, undefined, nextSubBreed);
   };
 
   const handleMainSavePress = async () => {
-    try {
-      if (!saved) {
-        const nextState = await toggleSavedBreed(item);
-        setSaved(nextState);
-        setStorageError(null);
-        return;
+    if (!saved) {
+      const nextState = await toggleSavedBreed(item);
+      setSaved(nextState);
+      if (nextState) {
+        showToast(`${formatBreedLabel(item.breed)} kaydedildi`);
       }
-      setConfirmTarget(item);
-    } catch {
-      setStorageError('Kayıt güncellenemedi. Lütfen tekrar dene.');
+      return;
     }
+    setConfirmTarget(item);
   };
 
   const handleToggleSubBreed = async (subBreed: string) => {
@@ -149,330 +188,272 @@ const handleImageError = useCallback((brokenUri: string) => {
       subBreedCount: 0,
     };
 
-    try {
-      if (savedKeys[subKey]) {
-        setConfirmTarget(subItem);
-        return;
-      }
+    if (savedKeys[subKey]) {
+      setConfirmTarget(subItem);
+      return;
+    }
 
-      const nextState = await toggleSavedBreed(subItem);
-      setSavedKeys((prev) => ({ ...prev, [subKey]: nextState }));
-      setStorageError(null);
-    } catch {
-      setStorageError('Kayıt güncellenemedi. Lütfen tekrar dene.');
+    const nextState = await toggleSavedBreed(subItem);
+    setSavedKeys((prev) => ({ ...prev, [subKey]: nextState }));
+    if (nextState) {
+      showToast(`${formatBreedLabel(subKey)} kaydedildi`);
     }
   };
 
   const handleConfirmRemove = async () => {
-    if (!confirmTarget || isRemoving) return;
+    if (!confirmTarget) return;
     const target = confirmTarget;
-    setIsRemoving(true);
-    try {
-      const nextState = await toggleSavedBreed(target);
+    setConfirmTarget(null);
+    const nextState = await toggleSavedBreed(target);
 
-      if (target.breed === item.breed) {
-        setSaved(nextState);
-      } else {
-        setSavedKeys((prev) => ({ ...prev, [target.breed]: nextState }));
-      }
-      setStorageError(null);
-      setConfirmTarget(null);
-    } catch {
-      setStorageError('Kayıt silinemedi. Lütfen tekrar dene.');
-    } finally {
-      setIsRemoving(false);
+    if (target.breed === item.breed) {
+      setSaved(nextState);
+    } else {
+      setSavedKeys((prev) => ({ ...prev, [target.breed]: nextState }));
+    }
+
+    if (!nextState) {
+      showToast(`${formatBreedLabel(target.breed)} çıkartıldı`);
     }
   };
 
   const activePhotoTitle = selectedSubBreed
     ? `${selectedSubBreed} Fotoğrafları`
     : 'Rastgele Fotoğraflar';
-  const previewImages = images.filter((uri) => !brokenUris[uri]);
 
   return (
-    <ScrollView
-      style={styles.screen}
-      contentContainerStyle={[styles.content, { paddingBottom: 28 + insets.bottom }]}
-      refreshControl={
-        <RefreshControl
-          refreshing={refreshing}
-          onRefresh={() => {
-            setRefreshing(true);
-            setError(null);
-            void fetchBreedImages(undefined, selectedSubBreed);
-          }}
-        />
-      }
-    >
-      <View style={styles.inner}>
-        <View style={styles.headerCard}>
-          <View style={styles.headerTextGroup}>
-            <Text style={styles.title}>{item.breed}</Text>
-            <Text style={styles.subtitle}>
-              Varyant a (A–D) • {item.subBreedCount > 0 ? `${item.subBreedCount} alt ırk` : 'Alt ırk yok'}
-            </Text>
-          </View>
-
-          <TouchableOpacity
-            style={[styles.saveBtn, saved && styles.saveBtnSaved]}
-            activeOpacity={0.8}
-            onPress={() => void handleMainSavePress()}
-          >
-            <Text style={[styles.saveBtnText, saved && styles.saveBtnTextSaved]}>
-              {saved ? 'Kaydedildi • Çıkar' : 'Kaydet'}
-            </Text>
-          </TouchableOpacity>
-        </View>
-
-        {storageError && <Text style={styles.storageError}>{storageError}</Text>}
-
-        {item.subBreeds.length > 0 && (
-          <View style={styles.sectionCard}>
-            <Text style={styles.sectionTitle}>Alt Irklar</Text>
-
-            <View style={styles.subBreedList}>
-              {item.subBreeds.map((subBreed) => {
-                const subKey = `${item.breed}.${subBreed}`;
-                const isSelected = selectedSubBreed === subBreed;
-                const isSubSaved = Boolean(savedKeys[subKey]);
-
-                return (
-                  <View key={subBreed} style={styles.subBreedRow}>
-                    <TouchableOpacity
-                      style={[styles.chip, isSelected && styles.chipActive]}
-                      activeOpacity={0.75}
-                      onPress={() => void handleSelectSubBreed(subBreed)}
-                    >
-                      <Text style={[styles.chipText, isSelected && styles.chipTextActive]}>
-                        {subBreed}
-                      </Text>
-                    </TouchableOpacity>
-
-                    <TouchableOpacity
-                      style={[styles.subSaveBtn, isSubSaved && styles.subSaveBtnSaved]}
-                      activeOpacity={0.8}
-                      onPress={() => void handleToggleSubBreed(subBreed)}
-                    >
-                      <Text style={[styles.subSaveBtnText, isSubSaved && styles.subSaveBtnTextSaved]}>
-                        {isSubSaved ? 'Çıkar' : 'Kaydet'}
-                      </Text>
-                    </TouchableOpacity>
-                  </View>
-                );
-              })}
+    <View style={styles.root}>
+      <ScrollView
+        style={styles.screen}
+        contentContainerStyle={styles.content}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => void fetchBreedImages(true, undefined, selectedSubBreed)}
+          />
+        }
+      >
+        <View style={styles.inner}>
+          <View style={styles.headerCard}>
+            <View style={styles.headerTextGroup}>
+              <Text style={styles.title}>{item.breed}</Text>
+              <Text style={styles.subtitle}>
+                Varyant a (A–D) • {item.subBreedCount > 0 ? `${item.subBreedCount} alt ırk` : 'Alt ırk yok'}
+              </Text>
             </View>
-          </View>
-        )}
 
-        <View style={styles.sectionCard}>
-          <View style={styles.photosHeader}>
-            <Text style={styles.sectionTitle}>{activePhotoTitle}</Text>
             <TouchableOpacity
-              style={styles.refreshBtn}
+              style={[styles.saveBtn, saved && styles.saveBtnSaved]}
               activeOpacity={0.8}
-              onPress={() => {
-                setRefreshing(true);
-                setError(null);
-                void fetchBreedImages(undefined, selectedSubBreed);
-              }}
+              onPress={() => void handleMainSavePress()}
             >
-              <Text style={styles.refreshBtnText}>Yenile</Text>
+              <Text style={[styles.saveBtnText, saved && styles.saveBtnTextSaved]}>
+                {saved ? 'Kaydedildi • Çıkar' : 'Kaydet'}
+              </Text>
             </TouchableOpacity>
           </View>
 
-          {loading ? (
-            <View style={styles.centerBox}>
-              <ActivityIndicator size="large" color="#0f172a" />
-            </View>
-          ) : error && images.length === 0 ? (
-            <View style={styles.centerBox}>
-              <Text style={styles.errorText}>{error}</Text>
-              <TouchableOpacity
-                style={styles.retryBtn}
-                activeOpacity={0.8}
-                onPress={() => {
-                  setLoading(true);
-                  setError(null);
-                  void fetchBreedImages(undefined, selectedSubBreed);
-                }}
-              >
-                <Text style={styles.retryBtnText}>Tekrar dene</Text>
-              </TouchableOpacity>
-            </View>
-          ) : (
-            <>
-              {error && (
-                <View style={styles.inlineError}>
-                  <Text style={styles.errorText}>{error}</Text>
-                  <TouchableOpacity
-                    style={styles.retryBtn}
-                    activeOpacity={0.8}
-                    onPress={() => {
-                      setError(null);
-                      void fetchBreedImages(undefined, selectedSubBreed);
-                    }}
-                  >
-                    <Text style={styles.retryBtnText}>Tekrar dene</Text>
-                  </TouchableOpacity>
-                </View>
-              )}
-              {images.length === 0 ? (
-                <View style={styles.centerBox}>
-                  <Text style={styles.emptyText}>Fotoğraf bulunamadı.</Text>
-                </View>
-              ) : (
-                <View style={styles.grid}>
-  {images.map((uri) => (
-    <TouchableOpacity
-      key={uri}
-      style={styles.photoTouchable}
-      activeOpacity={0.85}
-      onPress={() => setPreviewUri(uri)}
-    >
-      <Image
-        source={{ uri }}
-        style={styles.photo}
-        resizeMode="cover"
-        onError={() => handleImageError(uri)}
-      />
-    </TouchableOpacity>
-  ))}
-</View>
-              )}
-            </>
-          )}
-        </View>
-      </View>
+          {item.subBreeds.length > 0 && (
+            <View style={styles.sectionCard}>
+              <Text style={styles.sectionTitle}>Alt Irklar</Text>
 
-      <Modal
-        visible={confirmTarget !== null}
-        transparent
-        animationType="fade"
-        onRequestClose={() => {
-          if (!isRemoving) setConfirmTarget(null);
-        }}
-      >
-        <View style={styles.modalBackdrop}>
-          <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>Silme Onayı</Text>
-            <Text style={styles.modalMessage}>
-              {confirmTarget
-                ? `"${confirmTarget.breed}" ırkını kaydedilenlerden silmek istediğine emin misin?`
-                : ''}
-            </Text>
-            {storageError && <Text style={styles.storageError}>{storageError}</Text>}
-            <View style={styles.modalActions}>
+              <View style={styles.subBreedList}>
+                {item.subBreeds.map((subBreed) => {
+                  const subKey = `${item.breed}.${subBreed}`;
+                  const isSelected = selectedSubBreed === subBreed;
+                  const isSubSaved = Boolean(savedKeys[subKey]);
+
+                  return (
+                    <View key={subBreed} style={styles.subBreedRow}>
+                      <TouchableOpacity
+                        style={[styles.chip, isSelected && styles.chipActive]}
+                        activeOpacity={0.75}
+                        onPress={() => void handleSelectSubBreed(subBreed)}
+                      >
+                        <Text style={[styles.chipText, isSelected && styles.chipTextActive]}>
+                          {subBreed}
+                        </Text>
+                      </TouchableOpacity>
+
+                      <TouchableOpacity
+                        style={[styles.subSaveBtn, isSubSaved && styles.subSaveBtnSaved]}
+                        activeOpacity={0.8}
+                        onPress={() => void handleToggleSubBreed(subBreed)}
+                      >
+                        <Text style={[styles.subSaveBtnText, isSubSaved && styles.subSaveBtnTextSaved]}>
+                          {isSubSaved ? 'Çıkar' : 'Kaydet'}
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
+                  );
+                })}
+              </View>
+            </View>
+          )}
+
+          <View style={styles.sectionCard}>
+            <View style={styles.photosHeader}>
+              <Text style={styles.sectionTitle}>{activePhotoTitle}</Text>
               <TouchableOpacity
-                style={styles.cancelBtn}
+                style={styles.refreshBtn}
                 activeOpacity={0.8}
-                disabled={isRemoving}
-                onPress={() => setConfirmTarget(null)}
+                onPress={() => void fetchBreedImages(true, undefined, selectedSubBreed)}
               >
-                <Text style={styles.cancelBtnText}>Hayır</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={styles.confirmBtn}
-                activeOpacity={0.8}
-                disabled={isRemoving}
-                onPress={() => void handleConfirmRemove()}
-              >
-                <Text style={styles.confirmBtnText}>Evet</Text>
+                <Text style={styles.refreshBtnText}>Yenile</Text>
               </TouchableOpacity>
             </View>
+
+            {loading ? (
+              <View style={styles.centerBox}>
+                <ActivityIndicator size="large" color="#0f172a" />
+              </View>
+            ) : error ? (
+              <View style={styles.centerBox}>
+                <Text style={styles.errorText}>{error}</Text>
+                <TouchableOpacity
+                  style={styles.retryBtn}
+                  activeOpacity={0.8}
+                  onPress={() => void fetchBreedImages(false, undefined, selectedSubBreed)}
+                >
+                  <Text style={styles.retryBtnText}>Tekrar dene</Text>
+                </TouchableOpacity>
+              </View>
+            ) : images.length === 0 ? (
+              <View style={styles.centerBox}>
+                <Text style={styles.emptyText}>Gösterilecek fotoğraf bulunamadı.</Text>
+              </View>
+            ) : (
+              <View style={styles.grid}>
+                {images.map((uri) => (
+                  <TouchableOpacity
+                    key={uri}
+                    style={styles.photoTouchable}
+                    activeOpacity={0.85}
+                    onPress={() => setPreviewUri(uri)}
+                  >
+                    <Image
+                      source={{ uri }}
+                      style={styles.photo}
+                      resizeMode="cover"
+                      onError={() => handleImageError(uri)}
+                    />
+                  </TouchableOpacity>
+                ))}
+              </View>
+            )}
           </View>
         </View>
-      </Modal>
 
-      <Modal
-        visible={Boolean(previewUri && !brokenUris[previewUri])}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setPreviewUri(null)}
-      >
-        <Pressable
-          style={styles.previewBackdrop}
-          onPress={() => setPreviewUri(null)}
-          accessibilityLabel="Fotoğraf önizlemesini kapat"
+        <Modal
+          visible={confirmTarget !== null}
+          transparent
+          animationType="fade"
+          onRequestClose={() => setConfirmTarget(null)}
         >
-          <Pressable
-            style={styles.previewCard}
-            onPress={(event) => event.stopPropagation()}
+          <View style={styles.modalBackdrop}>
+            <View style={styles.modalCard}>
+              <Text style={styles.modalTitle}>Silme Onayı</Text>
+              <Text style={styles.modalMessage}>
+                {confirmTarget
+                  ? `"${formatBreedLabel(confirmTarget.breed)}" kaydını silmek istediğine emin misin?`
+                  : ''}
+              </Text>
+              <View style={styles.modalActions}>
+                <TouchableOpacity
+                  style={styles.cancelBtn}
+                  activeOpacity={0.8}
+                  onPress={() => setConfirmTarget(null)}
+                >
+                  <Text style={styles.cancelBtnText}>Hayır</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.confirmBtn}
+                  activeOpacity={0.8}
+                  onPress={() => void handleConfirmRemove()}
+                >
+                  <Text style={styles.confirmBtnText}>Evet</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          </View>
+        </Modal>
+
+        <Modal
+          visible={Boolean(previewUri && !brokenUris[previewUri])}
+          transparent
+          animationType="fade"
+          onRequestClose={() => setPreviewUri(null)}
+        >
+          <TouchableOpacity
+            style={styles.previewBackdrop}
+            activeOpacity={1}
+            onPress={() => setPreviewUri(null)}
           >
-            {previewUri && (
-              <>
-                <Image
-                  source={{ uri: previewUri }}
-                  style={styles.previewImage}
-                  resizeMode="cover"
-                  onError={() => {
-                    setBrokenUris((prev) => ({ ...prev, [previewUri]: true }));
-                    setPreviewUri(null);
-                  }}
-                />
+            <View
+              style={styles.previewCard}
+              onStartShouldSetResponder={() => true}
+            >
+              {previewUri && (
+                <>
+                  <Image
+                    source={{ uri: previewUri }}
+                    style={styles.previewImage}
+                    resizeMode="cover"
+                    onError={() => handleImageError(previewUri)}
+                  />
 
-                {previewImages.length > 1 && (
-                  <View style={styles.previewNavRow}>
-                    <TouchableOpacity
-                      style={styles.arrowBtn}
-                      activeOpacity={0.8}
-                      onPress={() => {
-                        const idx = previewImages.indexOf(previewUri);
-                        const prevIdx = (idx - 1 + previewImages.length) % previewImages.length;
-                        setPreviewUri(previewImages[prevIdx]);
-                      }}
-                    >
-                      <Text style={styles.arrowBtnText}>‹</Text>
-                    </TouchableOpacity>
+                  {images.length > 1 && (
+                    <View style={styles.previewNavRow}>
+                      <TouchableOpacity
+                        style={styles.arrowBtn}
+                        activeOpacity={0.8}
+                        onPress={() => {
+                          const idx = images.indexOf(previewUri);
+                          const prevIdx = (idx - 1 + images.length) % images.length;
+                          setPreviewUri(images[prevIdx]);
+                        }}
+                      >
+                        <Text style={styles.arrowBtnText}>‹</Text>
+                      </TouchableOpacity>
 
-                    <Text style={styles.previewCounter}>
-                      {previewImages.indexOf(previewUri) + 1} / {previewImages.length}
-                    </Text>
+                      <Text style={styles.previewCounter}>
+                        {Math.max(1, images.indexOf(previewUri) + 1)} / {images.length}
+                      </Text>
 
-                    <TouchableOpacity
-                      style={styles.arrowBtn}
-                      activeOpacity={0.8}
-                      onPress={() => {
-                        const idx = previewImages.indexOf(previewUri);
-                        const nextIdx = (idx + 1) % previewImages.length;
-                        setPreviewUri(previewImages[nextIdx]);
-                      }}
-                    >
-                      <Text style={styles.arrowBtnText}>›</Text>
-                    </TouchableOpacity>
-                  </View>
-                )}
-              </>
-            )}
-          </Pressable>
-        </Pressable>
-      </Modal>
-    </ScrollView>
+                      <TouchableOpacity
+                        style={styles.arrowBtn}
+                        activeOpacity={0.8}
+                        onPress={() => {
+                          const idx = images.indexOf(previewUri);
+                          const nextIdx = (idx + 1) % images.length;
+                          setPreviewUri(images[nextIdx]);
+                        }}
+                      >
+                        <Text style={styles.arrowBtnText}>›</Text>
+                      </TouchableOpacity>
+                    </View>
+                  )}
+                </>
+              )}
+            </View>
+          </TouchableOpacity>
+        </Modal>
+      </ScrollView>
+
+      <ToastBanner message={toastMessage} onDismiss={dismissToast} />
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  grid: {
-  flexDirection: 'row',
-  flexWrap: 'wrap',
-  justifyContent: 'flex-start',
-  gap: 8,
-},
-photoTouchable: {
-  width: '31.5%',
-  aspectRatio: 1,
-  borderRadius: 10,
-  overflow: 'hidden',
-  backgroundColor: '#e2e8f0',
-},
-photo: {
-  width: '100%',
-  height: '100%',
-},
+  root: {
+    flex: 1,
+    position: 'relative',
+  },
   screen: {
     flex: 1,
     backgroundColor: '#f1f5f9',
   },
-
   content: {
     paddingBottom: 28,
   },
@@ -483,18 +464,6 @@ photo: {
     paddingHorizontal: 16,
     paddingTop: 14,
     gap: 12,
-  },
-  
-  storageError: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: '#dc2626',
-    backgroundColor: '#fef2f2',
-    borderWidth: 1,
-    borderColor: '#fecaca',
-    borderRadius: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
   },
   headerCard: {
     flexDirection: 'row',
@@ -525,9 +494,8 @@ photo: {
     backgroundColor: '#0f172a',
     paddingHorizontal: 14,
     paddingVertical: 10,
-    minHeight: 44,
-    justifyContent: 'center',
     borderRadius: 10,
+    flexShrink: 0,
   },
   saveBtnSaved: {
     backgroundColor: '#fef2f2',
@@ -567,9 +535,7 @@ photo: {
   chip: {
     flex: 1,
     paddingHorizontal: 14,
-    paddingVertical: 10,
-    minHeight: 44,
-    justifyContent: 'center',
+    paddingVertical: 9,
     borderRadius: 10,
     backgroundColor: '#f8fafc',
     borderWidth: 1,
@@ -590,13 +556,12 @@ photo: {
   },
   subSaveBtn: {
     paddingHorizontal: 12,
-    paddingVertical: 10,
-    minHeight: 44,
-    justifyContent: 'center',
+    paddingVertical: 8,
     borderRadius: 8,
     backgroundColor: '#eff6ff',
     borderWidth: 1,
     borderColor: '#bfdbfe',
+    flexShrink: 0,
   },
   subSaveBtnSaved: {
     backgroundColor: '#fef2f2',
@@ -617,13 +582,12 @@ photo: {
   },
   refreshBtn: {
     paddingHorizontal: 12,
-    paddingVertical: 10,
-    minHeight: 44,
-    justifyContent: 'center',
+    paddingVertical: 6,
     borderRadius: 8,
     backgroundColor: '#f8fafc',
     borderWidth: 1,
     borderColor: '#cbd5e1',
+    flexShrink: 0,
   },
   refreshBtnText: {
     fontSize: 12,
@@ -643,13 +607,10 @@ photo: {
     textAlign: 'center',
   },
   emptyText: {
-    fontSize: 14,
-    color: '#64748b',
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#475569',
     textAlign: 'center',
-  },
-  inlineError: {
-    alignItems: 'center',
-    gap: 8,
   },
   retryBtn: {
     backgroundColor: '#0f172a',
@@ -662,23 +623,22 @@ photo: {
     fontWeight: '600',
     color: '#ffffff',
   },
- 
-  brokenOverlay: {
-    position: 'absolute',
-    top: 0,
-    right: 0,
-    bottom: 0,
-    left: 0,
-    backgroundColor: '#e2e8f0',
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 4,
+  grid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'flex-start',
+    gap: 8,
   },
-  brokenText: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: '#475569',
-    textAlign: 'center',
+  photoTouchable: {
+    width: '31.5%',
+    aspectRatio: 1,
+    borderRadius: 10,
+    overflow: 'hidden',
+    backgroundColor: '#e2e8f0',
+  },
+  photo: {
+    width: '100%',
+    height: '100%',
   },
   modalBackdrop: {
     flex: 1,
@@ -713,8 +673,7 @@ photo: {
   },
   cancelBtn: {
     paddingHorizontal: 16,
-    paddingVertical: 12,
-    minHeight: 44,
+    paddingVertical: 9,
     borderRadius: 8,
     backgroundColor: '#f1f5f9',
   },
@@ -725,8 +684,7 @@ photo: {
   },
   confirmBtn: {
     paddingHorizontal: 16,
-    paddingVertical: 12,
-    minHeight: 44,
+    paddingVertical: 9,
     borderRadius: 8,
     backgroundColor: '#dc2626',
   },
@@ -764,8 +722,8 @@ photo: {
     paddingHorizontal: 6,
   },
   arrowBtn: {
-    width: 48,
-    height: 48,
+    width: 40,
+    height: 36,
     borderRadius: 10,
     backgroundColor: '#f1f5f9',
     borderWidth: 1,

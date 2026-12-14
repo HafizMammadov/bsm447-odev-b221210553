@@ -2,16 +2,32 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { BreedItem } from '../navigation/AppNavigator';
 
 const STORAGE_KEY = '@bsm447_saved_breeds_v1';
-const savedBreedsListeners = new Set<() => void>();
+const savedBreedsListeners = new Set<(savedBreeds: readonly BreedItem[]) => void>();
+let savedBreedsOperationQueue: Promise<void> = Promise.resolve();
 
-export function subscribeSavedBreeds(listener: () => void): () => void {
+function notifySavedBreedsListeners(savedBreeds: readonly BreedItem[]) {
+  savedBreedsListeners.forEach((listener) => listener(savedBreeds));
+}
+
+function enqueueSavedBreedsOperation<T>(operation: () => Promise<T>): Promise<T> {
+  const result = savedBreedsOperationQueue.then(operation);
+  savedBreedsOperationQueue = result.then(
+    () => undefined,
+    () => undefined
+  );
+  return result;
+}
+
+export function subscribeSavedBreeds(
+  listener: (savedBreeds: readonly BreedItem[]) => void
+): () => void {
   savedBreedsListeners.add(listener);
   return () => {
     savedBreedsListeners.delete(listener);
   };
 }
 
-export async function getSavedBreeds(): Promise<BreedItem[]> {
+async function readSavedBreeds(): Promise<BreedItem[]> {
   let raw: string | null;
   try {
     raw = await AsyncStorage.getItem(STORAGE_KEY);
@@ -40,24 +56,46 @@ export async function getSavedBreeds(): Promise<BreedItem[]> {
   }
 }
 
+export async function getSavedBreeds(): Promise<BreedItem[]> {
+  return enqueueSavedBreedsOperation(async () => {
+    const savedBreeds = await readSavedBreeds();
+    notifySavedBreedsListeners(savedBreeds);
+    return savedBreeds;
+  });
+}
+
 export async function isBreedSaved(breedKey: string): Promise<boolean> {
   const list = await getSavedBreeds();
   return list.some((item) => item.breed === breedKey);
 }
 
-export async function toggleSavedBreed(item: BreedItem): Promise<boolean> {
-  const list = await getSavedBreeds();
-  const exists = list.some((x) => x.breed === item.breed);
+export function toggleSavedBreed(item: BreedItem): Promise<boolean> {
+  return enqueueSavedBreedsOperation(async () => {
+    const list = await readSavedBreeds();
+    const exists = list.some((savedItem) => savedItem.breed === item.breed);
+    const nextList = exists
+      ? list.filter((savedItem) => savedItem.breed !== item.breed)
+      : [...list, item];
 
-  const nextList = exists
-    ? list.filter((x) => x.breed !== item.breed)
-    : [...list, item];
+    try {
+      await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(nextList));
+    } catch {
+      throw new Error('Kaydedilen ırk güncellenemedi.');
+    }
 
-  try {
-    await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(nextList));
-    savedBreedsListeners.forEach((listener) => listener());
+    notifySavedBreedsListeners(nextList);
     return !exists;
-  } catch {
-    throw new Error('Kaydedilen ırk güncellenemedi.');
-  }
+  });
+}
+
+export function clearSavedBreeds(): Promise<void> {
+  return enqueueSavedBreedsOperation(async () => {
+    try {
+      await AsyncStorage.removeItem(STORAGE_KEY);
+    } catch {
+      throw new Error('Kaydedilen ırklar temizlenemedi.');
+    }
+
+    notifySavedBreedsListeners([]);
+  });
 }
